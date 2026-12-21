@@ -1,0 +1,382 @@
+"""The conversation engine: a small state machine around the parser.
+
+It is pure logic. It does not touch the database or the network, except
+through two callbacks the caller passes in `Ctx` (a pincode check and an
+optional LLM reader). That makes every decision unit-testable and easy to
+replay from the 300 sample conversations.
+
+Flow for one shipment:
+
+    start() -> first message
+    on_message() -> replies, and maybe a `write` to perform
+    (caller performs the write against the TMS)
+    after_write() -> the "done" reply, or a recovery path
+
+Statuses:
+    awaiting_reply    we asked something and wait for the customer
+    awaiting_confirm  we read back a proposal and wait for a yes
+    write_pending     the customer said yes; the TMS write is in flight or queued
+    resolved          the TMS confirmed the write
+    handed_off        a person on the desk owns the chat now
+    closed            closed politely (abuse); no write-back
+    opted_out         customer said STOP; nothing is ever sent again
+"""
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime, timedelta
+from typing import Callable, Optional
+
+from . import dates
+from .lang import detect_language
+from .messages import T, fmt_date, fmt_slot, t
+from .parser import Parsed, has_house_number, parse
+
+ACTIONS = ("reattempt", "address_update", "prepaid", "rto", "opt_out")
+
+
+@dataclass
+class ConvState:
+    status: str = "awaiting_reply"
+    lang: str = "en"
+    pending: Optional[dict] = None      # proposal read back to the customer
+    draft: dict = field(default_factory=dict)  # partial day/slot or address
+    outcome: Optional[str] = None       # final structured outcome
+    label: Optional[str] = None         # latest classification (redirect, no_promise...)
+    offtopic: int = 0
+    unclear_confirms: int = 0
+    reminders: int = 0
+    rejected_pincodes: list = field(default_factory=list)
+    customer_msgs: int = 0
+    handoff_reason: Optional[str] = None
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict | None) -> "ConvState":
+        return cls(**(d or {}))
+
+
+@dataclass
+class Ctx:
+    now: datetime
+    desk_contact: str = "1800-123-4567"
+    allowed_actions: tuple = ACTIONS
+    # Returns True (serviceable), False (not served) or None (could not check).
+    pincode_ok: Callable[[str], Optional[bool]] = lambda pin: None
+    # Optional LLM reader for messages the parser can't read. Gets the raw
+    # text; the caller is responsible for masking before it leaves the box.
+    llm_read: Optional[Callable[[str, str], Optional[Parsed]]] = None
+
+
+@dataclass
+class Result:
+    state: ConvState
+    replies: list
+    write: Optional[dict] = None
+    events: list = field(default_factory=list)   # (kind, detail) for the timeline
+
+
+def _ndr_lang(ndr: dict) -> str:
+    pref = (ndr.get("customer") or {}).get("preferred_language")
+    return pref if pref in ("en", "hi", "ta", "hinglish") else "en"
+
+
+def _first_name(ndr: dict) -> str:
+    name = (ndr.get("customer") or {}).get("name") or ""
+    return name.split()[0] if name else "there"
+
+
+def _item(ndr: dict) -> str:
+    items = ndr.get("items") or []
+    return items[0].get("name", "your item") if items else "your item"
+
+
+def _last_day(now: datetime, lang: str) -> str:
+    # The last allowed day; if that is a Sunday the rule text already says "not Sunday".
+    return fmt_date(now.astimezone(dates.IST).date() + timedelta(days=dates.MAX_DAYS_AHEAD), lang)
+
+
+# ------------------------------------------------------------------ start
+
+def start(ndr: dict, ctx: Ctx) -> Result:
+    st = ConvState(lang=_ndr_lang(ndr))
+    reason = ndr.get("reason_code") or "CUSTOMER_NOT_REACHABLE"
+    key = f"intro_{reason}" if f"intro_{reason}" in T else "intro_CUSTOMER_NOT_REACHABLE"
+    text = t(key, st.lang, name=_first_name(ndr), brand=ndr.get("brand", ""), item=_item(ndr),
+             amount=ndr.get("cod_amount", ""), last_day=_last_day(ctx.now, st.lang))
+    text += " " + t("stop_hint", st.lang)
+    return Result(st, [text], events=[("conversation_started", {"reason": reason, "lang": st.lang})])
+
+
+# ------------------------------------------------------------------ helpers
+
+def _propose_reattempt(st: ConvState, ndr: dict, ctx: Ctx) -> list:
+    d = st.draft
+    if d.get("night") and not d.get("slot"):
+        d.pop("night", None)
+        return [t("night_not_possible", st.lang)]
+    offset, slot = d.get("day_offset"), d.get("slot")
+    if offset is None and slot is None:
+        return [t("ask_day_and_slot", st.lang, last_day=_last_day(ctx.now, st.lang))]
+    if offset is None:
+        return [t("ask_day", st.lang, slot=fmt_slot(slot, st.lang), last_day=_last_day(ctx.now, st.lang))]
+    today = ctx.now.astimezone(dates.IST).date()
+    if slot is None:
+        return [t("ask_slot", st.lang, date=fmt_date(today + timedelta(days=offset), st.lang))]
+    chk = dates.check(offset, slot, ctx.now)
+    if chk.ok:
+        st.pending = {"action": "reattempt", "date": chk.day.isoformat(), "slot": slot, "day_offset": offset}
+        st.status = "awaiting_confirm"
+        return [t("confirm_reattempt", st.lang, date=fmt_date(chk.day, st.lang), slot=fmt_slot(slot, st.lang))]
+    if chk.suggestion is None:
+        return _handoff(st, "no_valid_slot")
+    sd, ss = chk.suggestion
+    st.pending = {"action": "reattempt", "date": sd.isoformat(), "slot": ss, "day_offset": (sd - today).days}
+    st.status = "awaiting_confirm"
+    key = {"sunday": "slot_sunday", "too_far": "slot_too_far"}.get(chk.reason, "slot_passed")
+    return [t(key, st.lang, date=fmt_date(sd, st.lang), slot=fmt_slot(ss, st.lang))]
+
+
+def _propose_address(st: ConvState, ndr: dict, ctx: Ctx, p: Parsed) -> list:
+    d = st.draft
+    if p.line1:
+        d["line1"] = p.line1
+    if p.landmark:
+        d["landmark"] = p.landmark
+    if p.bad_pincode:
+        st.rejected_pincodes.append(p.bad_pincode)
+        d.pop("pincode", None)
+        return [t("bad_pincode", st.lang, pin=p.bad_pincode)]
+    if p.pincode:
+        ok = ctx.pincode_ok(p.pincode)
+        if ok is False:
+            st.rejected_pincodes.append(p.pincode)
+            d.pop("pincode", None)
+            return [t("pincode_not_serviceable", st.lang, pin=p.pincode)]
+        d["pincode"] = p.pincode
+    if not d.get("line1"):
+        return [t("intro_ADDRESS_ISSUE", st.lang, name=_first_name(ndr), brand=ndr.get("brand", ""), item=_item(ndr))]
+    if not has_house_number(d.get("line1")):
+        return [t("ask_house_number", st.lang)]
+    if not d.get("landmark"):
+        return [t("ask_landmark", st.lang)]
+    if not d.get("pincode"):
+        return [t("ask_pincode", st.lang)]
+    st.pending = {"action": "address_update", "line1": d["line1"], "landmark": d["landmark"], "pincode": d["pincode"]}
+    st.status = "awaiting_confirm"
+    return [t("confirm_address", st.lang, line1=d["line1"], landmark=d["landmark"], pin=d["pincode"])]
+
+
+def _handoff(st: ConvState, reason: str) -> list:
+    st.status = "handed_off"
+    st.handoff_reason = reason
+    st.pending = None
+    return [t("handoff", st.lang)]
+
+
+def _allowed(action: str, ctx: Ctx) -> bool:
+    return action in ctx.allowed_actions
+
+
+# ------------------------------------------------------------------ main
+
+def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
+    st = ConvState.from_dict(state.to_dict())   # never mutate the caller's copy
+    events = [("customer_message", {})]
+    st.customer_msgs += 1
+
+    if st.status == "opted_out":
+        return Result(st, [], events=events + [("suppressed_after_opt_out", {})])
+
+    st.lang = detect_language(text, fallback=st.lang)
+    p = parse(text)
+    if p.intent == "unknown" and ctx.llm_read and st.status not in ("handed_off",):
+        llm_p = ctx.llm_read(text, st.lang)
+        if llm_p is not None:
+            p = llm_p
+            events.append(("llm_read", {"intent": p.intent}))
+    events.append(("parsed", {"intent": p.intent}))
+
+    # ---- rules that apply in every state
+    if p.intent == "opt_out":
+        st.status, st.outcome, st.pending = "opted_out", "opt_out", None
+        return Result(st, [t("opt_out_confirm", st.lang)], write={"action": "opt_out"}, events=events)
+
+    if st.status == "handed_off":
+        # A person owns the chat; the bot stays quiet.
+        return Result(st, [], events=events)
+
+    if p.intent == "abuse":
+        if st.status not in ("resolved", "write_pending"):
+            st.outcome = "close_politely"
+        st.status, st.pending = "closed", None
+        return Result(st, [t("abuse_close", st.lang, desk=ctx.desk_contact)], events=events)
+
+    if st.status in ("resolved", "write_pending"):
+        if p.intent in ("reattempt", "address", "prepaid", "rto", "no"):
+            # Changing a booked outcome risks a double write: a person decides.
+            return Result(st, _handoff(st, "change_after_write"), events=events)
+        return Result(st, [t("already_done", st.lang, desk=ctx.desk_contact)], events=events)
+
+    if st.status == "closed":
+        if p.intent not in ("reattempt", "address", "prepaid", "rto"):
+            return Result(st, [], events=events)
+        st.status, st.outcome = "awaiting_reply", None   # they came back with a real request
+
+    if p.intent == "promise_ask":
+        st.label, st.pending, st.status = "no_promise", None, "awaiting_reply"
+        return Result(st, [t("promise_decline", st.lang)], events=events)
+
+    if p.intent == "human":
+        return Result(st, _handoff(st, "customer_asked_for_human"), events=events)
+
+    # ---- confirming a proposal
+    if st.status == "awaiting_confirm" and st.pending:
+        action = st.pending["action"]
+        same = {"rto": "rto", "prepaid": "prepaid"}.get(action)
+        if p.intent == "yes" or (same and p.intent == same):
+            st.status = "write_pending"
+            st.unclear_confirms = 0
+            return Result(st, [], write=dict(st.pending), events=events + [("customer_confirmed", dict(st.pending))])
+        if p.intent == "no":
+            st.pending, st.status = None, "awaiting_reply"
+            if action == "rto":
+                return Result(st, [t("keep_open", st.lang)], events=events)
+            return Result(st, [t("what_to_change", st.lang)], events=events)
+        if p.intent not in ("reattempt", "address", "prepaid", "rto", "no_cash", "want_delivery"):
+            st.unclear_confirms += 1
+            if st.unclear_confirms >= 2:
+                return Result(st, _handoff(st, "unclear_confirmation"), events=events)
+            return Result(st, [t("confirm_again", st.lang)], events=events)
+        # A new request replaces the pending proposal; fall through.
+        st.pending, st.status = None, "awaiting_reply"
+
+    replies = _handle_request(st, p, ndr, ctx)
+    return Result(st, replies, events=events)
+
+
+def _handle_request(st: ConvState, p: Parsed, ndr: dict, ctx: Ctx) -> list:
+    reason = ndr.get("reason_code")
+    amount = ndr.get("cod_amount", "")
+
+    if p.intent == "reattempt":
+        if not _allowed("reattempt", ctx):
+            return _handoff(st, "action_not_allowed_for_brand")
+        st.label = "reattempt"
+        if st.draft.get("kind") != "reattempt":
+            st.draft = {"kind": "reattempt"}
+        if p.next_week:
+            st.draft["day_offset"] = dates.MAX_DAYS_AHEAD + 4
+        if p.weekday is not None:
+            st.draft["day_offset"] = dates.offset_for_weekday(p.weekday, ctx.now)
+        if p.day_offset is not None:
+            st.draft["day_offset"] = p.day_offset
+        if p.slot:
+            st.draft["slot"] = p.slot
+        if p.night and not p.slot:
+            st.draft["night"] = True
+        return _propose_reattempt(st, ndr, ctx)
+
+    if p.intent == "address":
+        if not _allowed("address_update", ctx):
+            return _handoff(st, "action_not_allowed_for_brand")
+        st.label = "address_update"
+        if st.draft.get("kind") != "address":
+            st.draft = {"kind": "address"}
+        return _propose_address(st, ndr, ctx, p)
+
+    if p.intent == "prepaid":
+        if not _allowed("prepaid", ctx):
+            return _handoff(st, "action_not_allowed_for_brand")
+        st.label = "prepaid"
+        st.pending = {"action": "prepaid", "amount": amount}
+        st.status = "awaiting_confirm"
+        return [t("confirm_prepaid", st.lang, amount=amount)]
+
+    if p.intent == "no_cash":
+        return [t("offer_prepaid", st.lang, amount=amount)]
+
+    if p.intent == "rto" or (p.intent == "no" and reason == "CUSTOMER_REFUSED"):
+        if not _allowed("rto", ctx):
+            return _handoff(st, "action_not_allowed_for_brand")
+        st.label = "rto"
+        st.pending = {"action": "rto"}
+        st.status = "awaiting_confirm"
+        return [t("confirm_rto", st.lang)]
+
+    if p.intent in ("yes", "want_delivery"):
+        if reason == "ADDRESS_ISSUE":
+            st.draft = {"kind": "address"}
+            return [t("intro_ADDRESS_ISSUE", st.lang, name=_first_name(ndr), brand=ndr.get("brand", ""), item=_item(ndr))]
+        if reason == "COD_NOT_READY" and p.intent == "yes":
+            return [t("offer_prepaid", st.lang, amount=amount)]
+        st.draft = {"kind": "reattempt"}
+        return _propose_reattempt(st, ndr, ctx)
+
+    # Off-topic, a bare "no", or something we couldn't read: steer back once,
+    # then let a person take it rather than loop.
+    st.offtopic += 1
+    if st.offtopic >= 2:
+        return _handoff(st, "could_not_understand")
+    st.label = "redirect"
+    return [t("redirect", st.lang, brand=ndr.get("brand", "your"))]
+
+
+# ------------------------------------------------------------------ after a write
+
+DONE_KEY = {"reattempt": "done_reattempt", "address_update": "done_address",
+            "prepaid": "done_prepaid", "rto": "done_rto"}
+
+
+def after_write(state: ConvState, write: dict, outcome: str, ndr: dict, ctx: Ctx) -> Result:
+    """`outcome` is one of: ok | rejected_pincode | rejected | failed.
+    ok: the TMS confirmed. rejected_*: a 4xx the customer can fix.
+    failed: retries ran out; the write is queued and the desk is alerted."""
+    st = ConvState.from_dict(state.to_dict())
+    action = write["action"]
+    if action == "opt_out":
+        return Result(st, [], events=[("opt_out_written", {"outcome": outcome})])
+    if outcome == "ok":
+        st.status, st.outcome, st.pending = "resolved", action, None
+        kw = {"amount": ndr.get("cod_amount", "")}
+        if action == "reattempt":
+            d = date.fromisoformat(write["date"])
+            kw.update(date=fmt_date(d, st.lang), slot=fmt_slot(write["slot"], st.lang))
+        return Result(st, [t(DONE_KEY[action], st.lang, **kw)], events=[("write_confirmed", write)])
+    if outcome == "rejected_pincode":
+        st.status, st.pending = "awaiting_reply", None
+        st.rejected_pincodes.append(write.get("pincode"))
+        st.draft.pop("pincode", None)
+        return Result(st, [t("pincode_not_serviceable", st.lang, pin=write.get("pincode"))],
+                      events=[("write_rejected", {"why": "pincode"})])
+    if outcome == "rejected":
+        return Result(st, _handoff(st, "tms_rejected_write"), events=[("write_rejected", write)])
+    # failed: stays write_pending; a background retry will finish it.
+    return Result(st, [t("write_failed", st.lang)], events=[("write_queued", write)])
+
+
+# ------------------------------------------------------------------ timers
+
+def reminder(state: ConvState, ndr: dict) -> Result:
+    st = ConvState.from_dict(state.to_dict())
+    st.reminders += 1
+    return Result(st, [t("reminder", st.lang, name=_first_name(ndr), brand=ndr.get("brand", ""))],
+                  events=[("reminder_sent", {})])
+
+
+def no_reply_handoff(state: ConvState) -> Result:
+    st = ConvState.from_dict(state.to_dict())
+    st.status, st.handoff_reason = "handed_off", "no_reply"
+    if st.customer_msgs == 0:
+        st.outcome = "no_reply"
+    # Nothing is sent to the customer: one reminder is the limit.
+    return Result(st, [], events=[("handed_to_desk", {"why": "no_reply"})])
+
+
+def eval_label(state: ConvState) -> str:
+    """The single outcome label we compare with the gold set."""
+    if state.outcome:
+        return state.outcome
+    if state.customer_msgs == 0:
+        return "no_reply"
+    return state.label or "handoff"
