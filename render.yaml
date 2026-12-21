@@ -1,0 +1,34 @@
+# Render blueprint: one free web service. Secrets are set in the dashboard (sync: false).
+services:
+  - type: web
+    name: dellivery-ndr-rescue
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: DATABASE_URL
+        sync: false
+      - key: TMS_BASE_URL
+        sync: false
+      - key: TMS_API_KEY
+        sync: false
+      - key: LLM_PROVIDER
+        value: mock
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_BASE_URL
+        sync: false
+      - key: LLM_MODEL
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CRON_TOKEN
+        generateValue: true
+      - key: EVAL_HOOKS_ENABLED
+        value: "true"
+      - key: POLL_ENABLED
+        value: "false"

@@ -143,8 +143,8 @@ def home(request: Request):
 
 @app.post("/demo/start")
 def demo_start(reason: str = Form("CUSTOMER_NOT_REACHABLE"), lang: str = Form("en")):
-    """Start a demo conversation from a sample NDR. Writes go to the configured
-    TMS (the mock or the sandbox). The sample's phone number is replaced."""
+    """Start a demo conversation from a sample NDR. Its writes go to an in-process
+    mock TMS, never the sandbox. The sample's phone number is replaced."""
     pool = [n for n in _sample_ndrs() if n["reason_code"] == reason] or _sample_ndrs()
     if not pool:
         raise HTTPException(500, "no sample data")
@@ -152,7 +152,7 @@ def demo_start(reason: str = Form("CUSTOMER_NOT_REACHABLE"), lang: str = Form("e
     ndr["ndr_id"] = f"DEMO-{secrets.token_hex(4)}"
     ndr["customer"] = {**ndr["customer"], "phone": "90000" + str(random.randint(10000, 99999)),
                        "preferred_language": None if lang == "auto" else lang}
-    conv, _ = services.ingest_ndr(ndr, channel="demo")
+    conv, _ = services.ingest_ndr(ndr, channel="demo", tms_key=services.DEMO_KEY)
     return RedirectResponse(f"/c/{conv.token}", status_code=303)
 
 

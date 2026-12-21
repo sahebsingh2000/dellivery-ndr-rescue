@@ -26,6 +26,7 @@ from .agent.safety import check_outgoing, mask_pii
 from .db import (Conversation, Event, LLMCall, Message, OptOut, SessionLocal, Shipment, WriteBack,
                  utcnow)
 from .tms.client import TMSClient, TMSError, idempotency_key
+from .tms.demo import DEMO_KEY, demo_client
 
 log = logging.getLogger("ndr")
 
@@ -42,6 +43,8 @@ def _lock(conv_id: str) -> threading.Lock:
 
 
 def tms_client(key: str | None = None) -> TMSClient:
+    if key == DEMO_KEY:
+        return demo_client()
     return TMSClient(config.TMS_BASE_URL, key or config.TMS_API_KEY)
 
 
