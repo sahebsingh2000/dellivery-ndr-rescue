@@ -272,6 +272,11 @@ def _perform_write(db, conv: Conversation, write: dict) -> str:
     wb.attempts += r.attempts if r else 0
     if r and r.outcome == "ok":
         wb.status = "ok"
+        if write["action"] == "opt_out":
+            ship = db.get(Shipment, conv.awb)
+            oo = db.get(OptOut, phone_hash(ship.customer_phone)) if ship else None
+            if oo:
+                oo.synced = True
         _event(db, conv, "tms_write_ok", {"action": write["action"], "attempts": r.attempts, **payload_safe(payload)})
     elif r and r.outcome in ("rejected", "rejected_pincode"):
         wb.status = "rejected"
@@ -359,14 +364,14 @@ def agent_resolve(conv_id: str, user: str, action: str, payload: dict) -> str:
 
 # ------------------------------------------------------------------ background tick
 
-def tick(now: datetime | None = None, poll: bool | None = None) -> dict:
+def tick(now: datetime | None = None, poll: bool | None = None, respect_quiet: bool = True) -> dict:
     """Run by /api/cron/tick every few minutes (an external pinger calls it)."""
-    now = now or utcnow()
+    now = _as_aware(now) or utcnow()
     stats = {"ingested": 0, "reminders": 0, "handed_off": 0, "writes_retried": 0, "writes_ok": 0}
     if (config.POLL_ENABLED if poll is None else poll) and config.TMS_API_KEY:
         stats["ingested"] = poll_tms()
     _retry_writes(stats)
-    _timers(now, stats)
+    _timers(now, stats, respect_quiet)
     return stats
 
 
@@ -406,9 +411,9 @@ def _retry_writes(stats: dict) -> None:
             db.commit()
 
 
-def _timers(now: datetime, stats: dict) -> None:
+def _timers(now: datetime, stats: dict, respect_quiet: bool = True) -> None:
     local_hour = now.astimezone(IST).hour
-    quiet = local_hour >= config.QUIET_START_HOUR or local_hour < config.QUIET_END_HOUR
+    quiet = respect_quiet and (local_hour >= config.QUIET_START_HOUR or local_hour < config.QUIET_END_HOUR)
     with SessionLocal() as db:
         convs = db.scalars(select(Conversation).where(
             Conversation.status.in_(("awaiting_reply", "awaiting_confirm")),
@@ -439,6 +444,7 @@ def _timers(now: datetime, stats: dict) -> None:
 
 def eval_start(awb: str, tms_key: str) -> tuple[str, list[str]]:
     client = tms_client(tms_key)
+    client.max_attempts = 8   # reads are safe to retry harder; we can't start without the NDR
     ndr = None
     try:
         ndr = client.get_ndr(awb)

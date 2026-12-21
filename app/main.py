@@ -3,6 +3,7 @@
 Run locally:  uvicorn app.main:app --reload
 """
 import logging
+from contextlib import asynccontextmanager
 import random
 import secrets
 import statistics
@@ -26,7 +27,13 @@ from .db import Conversation, Event, LLMCall, Message, SessionLocal, Shipment, W
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
 BASE = Path(__file__).parent
-app = FastAPI(title="Dellivery NDR Rescue")
+@asynccontextmanager
+async def lifespan(_app):
+    init_db()
+    yield
+
+
+app = FastAPI(title="Dellivery NDR Rescue", lifespan=lifespan)
 app.add_middleware(SessionMiddleware, secret_key=config.SESSION_SECRET, same_site="lax", https_only=False)
 app.mount("/static", StaticFiles(directory=BASE / "web" / "static"), name="static")
 templates = Jinja2Templates(directory=BASE / "web" / "templates")
@@ -34,11 +41,6 @@ templates.env.filters["ist"] = lambda d: d.astimezone(IST).strftime("%d %b, %I:%
 templates.env.filters["mask_phone"] = mask_phone
 
 DATA = BASE.parent / "data" / "ndr_events.jsonl"
-
-
-@app.on_event("startup")
-def _startup():
-    init_db()
 
 
 @app.get("/healthz")

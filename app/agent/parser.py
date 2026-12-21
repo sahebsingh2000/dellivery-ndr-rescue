@@ -143,7 +143,8 @@ def _tokens(t: str) -> list[str]:
 def _has(t: str, phrases) -> bool:
     """True if any phrase occurs in t.
 
-    Roman words match as whole words, so "no" doesn't fire inside "now".
+    Roman words match from the start of a word, so "no" doesn't fire inside
+    "now"; short words (under 5 letters) must also end there.
     A one-word Hindi or Tamil phrase matches a whole token, or, if it is at
     least 4 characters long, the start of a longer token: Tamil adds
     suffixes ("ஆன்லைன" + "ில்"), but "जी" must not match inside "जीता".
@@ -152,7 +153,9 @@ def _has(t: str, phrases) -> bool:
     toks = None
     for p in phrases:
         if p.isascii() and re.fullmatch(r"[a-z' ]+", p.strip()):
-            if re.search(r"(?<![a-z])" + re.escape(p.strip()) + r"(?![a-z])", t):
+            # Words of 5+ letters may take an ending ("idiots", "cancelled").
+            tail = "" if len(p.strip()) >= 5 else r"(?![a-z])"
+            if re.search(r"(?<![a-z])" + re.escape(p.strip()) + tail, t):
                 return True
         elif not p.isascii() and " " not in p.strip():
             toks = toks if toks is not None else _tokens(t)
