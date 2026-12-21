@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block body %}
+<div class="card"><h2>Save failed deliveries on chat</h2>
+<p>When a cash-on-delivery attempt fails, this agent messages the customer within minutes, in English, Hindi, Hinglish or Tamil, fixes what can be fixed (a new slot, a corrected address, paying online) and writes the confirmed outcome back to the TMS. The NDR desk sees every chat and can take over.</p>
+<h3>Try it as a customer</h3>
+<form method="post" action="/demo/start" class="filters">
+<label>Failure reason <select name="reason">{% for r in reasons %}<option>{{ r }}</option>{% endfor %}</select></label>
+<label>First message language <select name="lang"><option value="auto">from TMS / English</option>{% for l in langs %}<option>{{ l }}</option>{% endfor %}</select></label>
+<button>Start a demo chat</button></form>
+<p class="muted">Demo chats use a sample shipment with a made-up phone number. Reply in any of the four languages, for example "kal shaam ko bhej do" or "STOP".</p>
+<h3>Ops console</h3><p>Open the <a href="/login">ops console</a> to see every conversation, take one over and watch the metrics. Test logins are in the README.</p>
+</div>{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block body %}
+<div class="kpis">
+<div class="kpi"><b>{{ m.conversations }}</b><span>conversations</span></div>
+<div class="kpi"><b>{{ m.reply_rate }}%</b><span>customers replied</span></div>
+<div class="kpi"><b>{{ m.rescued }} ({{ m.rescue_rate }}%)</b><span>rescued (re-attempt, address, prepaid)</span></div>
+<div class="kpi"><b>{{ m.median_minutes_to_resolve if m.median_minutes_to_resolve is not none else "–" }}</b><span>median minutes to resolve</span></div>
+<div class="kpi"><b>{{ m.needs_attention }}</b><span><a href="/console?attention=1">need the desk</a></span></div>
+<div class="kpi"><b>Rs {{ m.cost_per_rescue_inr if m.cost_per_rescue_inr is not none else 0 }}</b><span>LLM cost per rescue</span></div>
+</div>
+<div class="card" style="margin-top:16px">
+<form class="filters" method="get" action="/console">
+<input name="q" value="{{ q }}" placeholder="Search AWB">
+{% for f, label in [("status","Status"),("brand","Brand"),("reason_code","Reason"),("lang","Language"),("outcome","Outcome"),("channel","Channel")] %}
+<select name="{{ f }}"><option value="">{{ label }}: all</option>{% for o in options[f] %}<option {% if active.get(f)==o %}selected{% endif %}>{{ o }}</option>{% endfor %}</select>
+{% endfor %}
+<label><input type="checkbox" name="attention" value="1" {% if active.get("attention") %}checked{% endif %}> needs desk</label>
+<button>Filter</button> <a href="/console">Clear</a></form></div>
+<div class="card"><table><thead><tr><th>AWB</th><th>Brand</th><th>Reason</th><th>Lang</th><th>Status</th><th>Outcome</th><th>Owner</th><th>Updated</th></tr></thead><tbody>
+{% for c in rows %}<tr>
+<td><a href="/console/c/{{ c.id }}">{{ c.awb }}</a>{% if c.needs_attention %} <span class="pill handed_off">desk</span>{% endif %}</td>
+<td>{{ c.brand }}</td><td>{{ c.reason_code }}</td><td>{{ c.lang }}</td>
+<td><span class="pill {{ c.status }}">{{ c.status }}</span></td><td>{{ c.outcome or "" }}</td>
+<td>{{ c.taken_over_by or "bot" }}</td><td class="muted">{{ c.updated_at|ist }}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No conversations yet. Start a demo chat from the home page.</td></tr>{% endfor %}
+</tbody></table></div>{% endblock %}

@@ -1,0 +1,34 @@
+{% extends "base.html" %}{% block body %}
+<p><a href="/console">&larr; All conversations</a></p>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<div class="grid2">
+<div>
+<div class="card"><h3 style="margin-top:0">{{ ship.awb }} · {{ ship.brand }} <span class="pill {{ conv.status }}">{{ conv.status }}</span></h3>
+<p class="muted">{{ ship.reason_code }} · attempt {{ ship.attempt_no }} · "{{ ship.courier_remark }}" · COD Rs {{ ship.cod_amount }}<br>
+Customer {{ ship.customer_name }} · {{ ship.customer_phone|mask_phone }} · {{ conv.lang }} · outcome: <b>{{ conv.outcome or "open" }}</b>
+{% if conv.channel != "eval" %}· <a href="/c/{{ conv.token }}" target="_blank">customer view</a>{% endif %}</p>
+<div class="thread">{% for m in msgs %}<div class="msg {{ m.sender }}">{{ m.text }}<small>{{ m.sender }}{% if m.author %} ({{ m.author }}){% endif %} · {{ m.created_at|ist }}</small></div>{% endfor %}</div>
+{% if conv.status != "opted_out" %}
+<form method="post" action="/console/c/{{ conv.id }}/send" style="display:flex;gap:8px;margin-top:10px">
+<input name="text" style="flex:1" placeholder="Reply as the desk (takes over the chat)" required><button>Send</button></form>
+<p class="muted">Messages promising refunds, discounts or free delivery are blocked.</p>
+{% else %}<p class="err">Customer opted out. Nothing can be sent.</p>{% endif %}
+<p>{% if conv.taken_over_by %}Owned by <b>{{ conv.taken_over_by }}</b>.
+<form method="post" action="/console/c/{{ conv.id }}/release" style="display:inline"><button class="secondary">Hand back to bot</button></form>
+{% elif conv.status not in ("opted_out",) %}<form method="post" action="/console/c/{{ conv.id }}/takeover" style="display:inline"><button class="secondary">Take over</button></form>{% endif %}</p>
+</div>
+{% if conv.taken_over_by and conv.status not in ("resolved","opted_out") %}
+<div class="card"><h4 style="margin-top:0">Record an outcome in the TMS</h4>
+<form method="post" action="/console/c/{{ conv.id }}/resolve" class="filters">
+<input type="hidden" name="action" value="reattempt"><input type="date" name="date" required>
+<select name="slot"><option>morning</option><option>afternoon</option><option>evening</option></select><button>Book re-attempt</button></form>
+<form method="post" action="/console/c/{{ conv.id }}/resolve" style="margin-top:8px"><input type="hidden" name="action" value="rto"><button class="danger">Mark RTO</button></form>
+</div>{% endif %}
+</div>
+<div>
+<div class="card"><h4 style="margin-top:0">Shipment timeline</h4><ol class="timeline">
+{% for e in events %}<li><b>{{ e.kind.replace("_"," ") }}</b> <span class="muted">{{ e.created_at|ist }}</span>{% if e.detail %} <span class="muted">{{ e.detail }}</span>{% endif %}</li>{% endfor %}
+</ol></div>
+<div class="card"><h4 style="margin-top:0">TMS write-backs</h4><table><tr><th>Action</th><th>Status</th><th>Tries</th><th>Key</th></tr>
+{% for w in writes %}<tr><td>{{ w.action }}</td><td>{{ w.status }}</td><td>{{ w.attempts }}</td><td class="muted">{{ w.idempotency_key[:14] }}…</td></tr>{% else %}<tr><td colspan="4" class="muted">None yet</td></tr>{% endfor %}</table></div>
+</div></div>{% endblock %}

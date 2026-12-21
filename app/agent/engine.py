@@ -61,6 +61,8 @@ class Ctx:
     now: datetime
     desk_contact: str = "1800-123-4567"
     allowed_actions: tuple = ACTIONS
+    languages: tuple = ("en", "hi", "hinglish", "ta")   # per-brand config
+    tone: str = "friendly"                              # friendly | formal
     # Returns True (serviceable), False (not served) or None (could not check).
     pincode_ok: Callable[[str], Optional[bool]] = lambda pin: None
     # Optional LLM reader for messages the parser can't read. Gets the raw
@@ -81,6 +83,13 @@ def _ndr_lang(ndr: dict) -> str:
     return pref if pref in ("en", "hi", "ta", "hinglish") else "en"
 
 
+def _clamp_lang(lang: str, ctx: "Ctx") -> str:
+    """A brand may support fewer languages; fall back to English (or its first)."""
+    if lang in ctx.languages:
+        return lang
+    return "en" if "en" in ctx.languages else ctx.languages[0]
+
+
 def _first_name(ndr: dict) -> str:
     name = (ndr.get("customer") or {}).get("name") or ""
     return name.split()[0] if name else "there"
@@ -99,11 +108,13 @@ def _last_day(now: datetime, lang: str) -> str:
 # ------------------------------------------------------------------ start
 
 def start(ndr: dict, ctx: Ctx) -> Result:
-    st = ConvState(lang=_ndr_lang(ndr))
+    st = ConvState(lang=_clamp_lang(_ndr_lang(ndr), ctx))
     reason = ndr.get("reason_code") or "CUSTOMER_NOT_REACHABLE"
     key = f"intro_{reason}" if f"intro_{reason}" in T else "intro_CUSTOMER_NOT_REACHABLE"
     text = t(key, st.lang, name=_first_name(ndr), brand=ndr.get("brand", ""), item=_item(ndr),
              amount=ndr.get("cod_amount", ""), last_day=_last_day(ctx.now, st.lang))
+    if ctx.tone == "formal" and st.lang == "en" and text.startswith("Hi "):
+        text = "Dear " + text[3:]
     text += " " + t("stop_hint", st.lang)
     return Result(st, [text], events=[("conversation_started", {"reason": reason, "lang": st.lang})])
 
@@ -188,7 +199,7 @@ def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
     if st.status == "opted_out":
         return Result(st, [], events=events + [("suppressed_after_opt_out", {})])
 
-    st.lang = detect_language(text, fallback=st.lang)
+    st.lang = _clamp_lang(detect_language(text, fallback=st.lang), ctx)
     p = parse(text)
     if p.intent == "unknown" and ctx.llm_read and st.status not in ("handed_off",):
         llm_p = ctx.llm_read(text, st.lang)

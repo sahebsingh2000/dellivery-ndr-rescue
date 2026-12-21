@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dellivery chat</title><link rel="stylesheet" href="/static/style.css"></head>
+<body class="chat"><div class="chatwrap">
+<div class="chathead"><b>Dellivery</b><small>about your {{ ship.brand }} order · {{ ship.awb }}</small></div>
+<div id="msgs"></div>
+<div class="chips"><button data-t="Tomorrow morning">Tomorrow morning</button><button data-t="Kal shaam ko bhej do">Kal shaam ko bhej do</button><button data-t="नकद नहीं था, ऑनलाइन भुगतान कर सकता हूँ?">ऑनलाइन भुगतान</button><button data-t="ஆம், சரி">ஆம், சரி</button><button data-t="STOP">STOP</button></div>
+<form class="composer" id="f"><input id="t" autocomplete="off" placeholder="Type a message"><button>Send</button></form>
+</div>
+<script>window.CHAT_TOKEN={{ conv.token|tojson }};</script><script src="/static/chat.js"></script></body></html>

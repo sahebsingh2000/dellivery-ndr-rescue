@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block body %}
+<h2>Pilot metrics</h2>
+<div class="kpis">
+<div class="kpi"><b>{{ m.conversations }}</b><span>NDR conversations</span></div>
+<div class="kpi"><b>{{ m.contacted }}</b><span>customers contacted</span></div>
+<div class="kpi"><b>{{ m.reply_rate }}%</b><span>reply rate</span></div>
+<div class="kpi"><b>{{ m.rescue_rate }}%</b><span>rescue rate</span></div>
+<div class="kpi"><b>{{ m.median_minutes_to_resolve if m.median_minutes_to_resolve is not none else "–" }}</b><span>median minutes to resolve</span></div>
+<div class="kpi"><b>{{ m.llm_calls }}</b><span>LLM calls</span></div>
+<div class="kpi"><b>Rs {{ m.llm_cost_inr }}</b><span>LLM spend</span></div>
+<div class="kpi"><b>Rs {{ m.cost_per_rescue_inr if m.cost_per_rescue_inr is not none else 0 }}</b><span>cost per rescued shipment</span></div>
+<div class="kpi"><b>{{ m.writes_retried }}</b><span>writes retried safely (idempotent)</span></div>
+<div class="kpi"><b>{{ m.writes_pending }}</b><span>writes waiting for the TMS</span></div>
+</div>
+<div class="grid2" style="margin-top:16px">
+<div class="card"><h4 style="margin-top:0">Outcomes</h4><table>{% for k, v in m.outcomes.items() %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}</table></div>
+<div class="card"><h4 style="margin-top:0">By brand</h4><table><tr><th>Brand</th><th>Chats</th><th>Rescued</th><th>RTO</th><th>Opted out</th></tr>
+{% for b, x in m.by_brand.items() %}<tr><td>{{ b }}</td><td>{{ x.conversations }}</td><td>{{ x.rescued }}</td><td>{{ x.rto }}</td><td>{{ x.opt_out }}</td></tr>{% endfor %}</table></div>
+</div>
+<p class="muted">Re-attempt success and the RTO rate come from the TMS after the courier's next run, so they lag these numbers by a day.</p>
+{% endblock %}
