@@ -1,0 +1,138 @@
+from fastapi.testclient import TestClient
+
+from app.tms.client import CircuitBreaker, TMSClient, TMSError, TokenBucket
+from app.tms.mock_server import MockTMS, create_app
+from conftest import FakeClock
+
+AWB = "DLVSAMPLE100000"
+
+
+def make(tms: MockTMS, clock: FakeClock | None = None, rate=30):
+    clock = clock or FakeClock()
+    app = create_app(tms)
+    tc = TestClient(app)
+    key = tc.post("/v1/sandbox/tenants").json()["api_key"]
+    client = TMSClient("http://testserver", key, http=tc, sleep=clock.sleep,
+                       bucket=TokenBucket(rate, 60, clock=clock), breaker=CircuitBreaker(clock=clock))
+    return client, clock
+
+
+def test_token_bucket_spaces_requests_to_30_per_minute():
+    clock = FakeClock()
+    b = TokenBucket(30, 60, clock=clock)
+    for _ in range(31):
+        b.acquire(sleep=clock.sleep)
+    # 30 free tokens, the 31st waits 2 seconds (60s / 30).
+    assert abs(clock.slept - 2.0) < 0.01
+
+
+def test_pagination_reads_every_page():
+    tms = MockTMS(rate_limit=10_000, seed=1)
+    client, _ = make(tms, rate=10_000)
+    got = list(client.iter_ndrs())
+    assert len(got) == len(tms.ndrs) == 2000
+    assert len({n["awb"] for n in got}) == 2000
+    assert client.calls == 40
+
+
+def test_client_stays_under_rate_limit_without_429s():
+    tms = MockTMS(rate_limit=10_000, seed=1)   # server window uses real time; we test the client's own pacing
+    client, clock = make(tms)
+    for _ in range(45):
+        client.get_shipment(AWB)
+    # 45 calls need at least 15 extra tokens = 30 seconds of waiting, and no request was refused.
+    assert clock.slept >= 29.9
+
+
+def test_retries_500s_then_succeeds():
+    tms = MockTMS(fail_rate=0.5, seed=3, rate_limit=10_000)
+    client, _ = make(tms, rate=10_000)
+    for _ in range(20):
+        assert client.get_shipment(AWB)["awb"] == AWB
+
+
+def test_lost_write_response_never_double_books():
+    # The TMS applies the write and then answers 500 ("lost response").
+    tms = MockTMS(lost_rate=1.0, seed=1, rate_limit=10_000)
+    client, _ = make(tms, rate=10_000)
+    payload = {"date": "2026-12-23", "slot": "morning"}
+    r = client.write(AWB, "reattempt", payload)
+    # The retry carries the same Idempotency-Key, the TMS returns the stored result.
+    assert r.outcome == "ok" and r.attempts == 2
+    assert len(tms.reattempts_for(AWB)) == 1
+
+
+def test_write_that_never_gets_through_is_retried_later_safely():
+    tms = MockTMS(seed=1, rate_limit=10_000, fail_rate=1.0)   # TMS fully down
+    client, clock = make(tms, rate=10_000)
+    payload = {"date": "2026-12-23", "slot": "evening"}
+    r = client.write(AWB, "reattempt", payload)
+    assert r.outcome == "failed"
+    tms.fail_rate = 0.0                                       # TMS recovers
+    clock.sleep(31)                                           # breaker cooldown
+    r2 = client.write(AWB, "reattempt", payload)              # outbox retry, same key
+    assert r2.outcome == "ok" and r2.idempotency_key == r.idempotency_key
+    r3 = client.write(AWB, "reattempt", payload)              # even a duplicate retry
+    assert r3.outcome == "ok"
+    assert len(tms.reattempts_for(AWB)) == 1
+
+
+def test_naive_retry_without_key_would_double_book():
+    """Shows the bug the Idempotency-Key prevents."""
+    tms = MockTMS(lost_rate=1.0, seed=1, rate_limit=10_000)
+    app = create_app(tms)
+    tc = TestClient(app)
+    key = tc.post("/v1/sandbox/tenants").json()["api_key"]
+    for _ in range(2):
+        tc.post(f"/v1/shipments/{AWB}/reattempt", json={"date": "2026-12-23", "slot": "morning"},
+                headers={"X-API-Key": key})
+    assert len(tms.reattempts_for(AWB)) == 2
+
+
+def test_client_errors_are_not_retried():
+    tms = MockTMS(seed=1, rate_limit=10_000)
+    client, _ = make(tms, rate=10_000)
+    r = client.write(AWB, "address_update", {"line1": "Flat 1", "landmark": "x", "pincode": "999999"})
+    assert r.outcome == "rejected_pincode" and r.attempts == 1
+
+
+def test_pincode_check():
+    tms = MockTMS(seed=1, rate_limit=10_000)
+    client, _ = make(tms, rate=10_000)
+    assert client.pincode_serviceable("400021") is True
+    assert client.pincode_serviceable("999999") is False
+
+
+def test_circuit_breaker_fails_fast_when_tms_is_down():
+    tms = MockTMS(fail_rate=1.0, seed=1, rate_limit=10_000)
+    client, clock = make(tms, rate=10_000)
+    try:
+        client.get_shipment(AWB)
+    except TMSError as e:
+        assert e.kind == "unavailable"
+    calls = client.calls
+    try:
+        client.get_shipment(AWB)
+        assert False, "should fail fast"
+    except TMSError as e:
+        assert e.kind == "circuit_open"
+    assert client.calls == calls                              # no request was sent
+    clock.sleep(31)                                           # cooldown passes
+    tms.fail_rate = 0.0
+    assert client.get_shipment(AWB)["awb"] == AWB
+
+
+def test_429_is_honoured():
+    tms = MockTMS(seed=1, rate_limit=2)
+    # Client thinks it may send 100/min; the server allows 2/min, so it gets 429s.
+    client, clock = make(tms, rate=100)
+    client.get_shipment(AWB)
+    client.get_shipment(AWB)
+    import app.tms.mock_server as ms
+    # Server-side window uses real time; clear it to let the retry through.
+    orig = tms.calls
+    def fake_sleep(dt):
+        clock.sleep(dt)
+        orig.clear()
+    client.sleep = fake_sleep
+    assert client.get_shipment(AWB)["awb"] == AWB
