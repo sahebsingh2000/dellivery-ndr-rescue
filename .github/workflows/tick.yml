@@ -1,0 +1,19 @@
+# Keeps the free Render instance awake and runs the background tick
+# (reminders, desk hand-offs, outbox retries) every 10 minutes.
+# Needs two repository secrets: APP_URL (e.g. https://your-app.onrender.com) and CRON_TOKEN.
+name: tick
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call /api/cron/tick
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_TOKEN: ${{ secrets.CRON_TOKEN }}
+        run: |
+          if [ -z "$APP_URL" ]; then echo "APP_URL not set, skipping"; exit 0; fi
+          curl -fsS --max-time 90 "$APP_URL/api/cron/tick?token=$CRON_TOKEN" || true
