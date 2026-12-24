@@ -52,7 +52,7 @@ Open http://localhost:8000. For the mock TMS, get a key with `curl -X POST local
 ## Tests and eval
 
 ```bash
-pytest -q                                   # 75 tests: parser, engine edge cases, TMS client under failure, HTTP hooks
+pytest -q                                   # 77 tests: parser, engine edge cases, TMS client under failure, HTTP hooks
 python -m eval.run_eval                     # the 300 sample conversations, 10% TMS 500s, 10% lost responses
 python -m eval.run_eval --fail-rate 0.6 --lost-rate 0.3
 ```
@@ -107,6 +107,7 @@ I used Claude (Anthropic) as a pair programmer for this build: it wrote most of 
 | 21 Dec | Read the client brief, kick-off transcript and the 300 conversations; drafted the discovery note; wrote the parser, reply templates, engine, TMS client, mock TMS, database, console, eval harness and the first 75 tests | Rules first with an LLM fallback; confirm before every write; dates computed in code; polling over webhooks; outbox with idempotency keys; FastAPI with server-rendered pages |
 | 22 Dec | Deploy config (requirements, `.env.example`, Render blueprint) and the in-process demo TMS | Demo chats never touch the shared sandbox |
 | 24 Dec | README, ARCHITECTURE, eval runs at higher failure rates | |
+| 25 Dec | Feed-scan fallback for the AWB lookup; queued bookings whose slot has passed go to the desk instead of the TMS; 2 more tests | Never send a stale booking to a courier |
 
 My own review and checks: _(to fill in before submitting: which modules I read line by line, what I changed, and the incognito check of the live link)_
 
