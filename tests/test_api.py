@@ -108,3 +108,25 @@ def test_ndr_found_through_the_feed_when_the_lookup_endpoint_is_missing(env):
         assert r2.status_code == 200
     finally:
         ep.PATHS.clear(); ep.PATHS.update(old)
+
+
+def test_queued_booking_whose_slot_has_passed_goes_to_a_person(env):
+    api, tms, key = env
+    from app.db import SessionLocal, WriteBack
+    # a shipment no other test uses (another test opts its customer out)
+    awb = [n["awb"] for n in tms.ndrs if n["reason_code"] == "CUSTOMER_NOT_REACHABLE"][7]
+    cid = api.post("/api/eval/conversations", json={"awb": awb, "tms_api_key": key}).json()["conversation_id"]
+    api.post(f"/api/eval/conversations/{cid}/messages", json={"text": "tomorrow evening"})
+    tms.fail_rate = 1.0
+    api.post(f"/api/eval/conversations/{cid}/messages", json={"text": "yes"})
+    tms.fail_rate = 0.0
+    with SessionLocal() as db:                      # pretend the TMS stayed down for days
+        wb = db.query(WriteBack).filter(WriteBack.conversation_id == cid).one()
+        wb.payload = {**wb.payload, "date": "2026-01-01"}
+        db.commit()
+    stats = services.tick(poll=False, respect_quiet=False)
+    assert stats.get("writes_expired") == 1
+    assert tms.reattempts_for(awb) == []
+    with SessionLocal() as db:
+        from app.db import Conversation
+        assert db.get(Conversation, cid).status == "handed_off"

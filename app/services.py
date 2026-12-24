@@ -403,6 +403,16 @@ def _retry_writes(stats: dict) -> None:
             ship = db.get(Shipment, conv.awb)
             st = engine.ConvState.from_dict(conv.state)
             write = {"action": wb.action, **wb.payload}
+            if wb.action == "reattempt" and not _still_bookable(wb.payload):
+                # The TMS was down so long that the agreed slot has passed or started.
+                # Booking it now would send the courier at the wrong time: a person rebooks.
+                wb.status, wb.last_error = "expired", "slot passed while the TMS was down"
+                st.status, st.handoff_reason = "handed_off", "write_expired"
+                _save_state(conv, st)
+                _event(db, conv, "tms_write_expired", payload_safe(wb.payload))
+                db.commit()
+                stats["writes_expired"] = stats.get("writes_expired", 0) + 1
+                continue
             stats["writes_retried"] += 1
             outcome = _perform_write(db, conv, write)
             if outcome == "ok" and wb.action != "opt_out" and st.status == "write_pending":
@@ -412,6 +422,15 @@ def _retry_writes(stats: dict) -> None:
                 conv.needs_attention = False
                 stats["writes_ok"] += 1
             db.commit()
+
+
+def _still_bookable(payload: dict, now: datetime | None = None) -> bool:
+    from .agent.dates import is_valid
+    try:
+        day = datetime.fromisoformat(payload["date"]).date()
+    except (KeyError, ValueError):
+        return False
+    return is_valid(day, payload.get("slot", ""), (now or utcnow()).astimezone(IST))
 
 
 def _timers(now: datetime, stats: dict, respect_quiet: bool = True) -> None:
