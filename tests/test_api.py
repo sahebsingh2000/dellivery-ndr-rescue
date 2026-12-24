@@ -90,3 +90,21 @@ def test_console_needs_login(env):
     assert r.status_code == 303
     assert api.get("/console").status_code == 200
     assert api.get("/console/metrics").status_code == 200
+
+
+def test_ndr_found_through_the_feed_when_the_lookup_endpoint_is_missing(env):
+    api, tms, key = env
+    from app.tms import endpoints as ep
+    awb = tms.ndrs[120]["awb"]                     # on page 3 of the feed
+    old = dict(ep.PATHS)
+    ep.PATHS["get_ndr_by_awb"] = "/v1/does-not-exist/{awb}"
+    ep.PATHS["get_shipment"] = "/v1/also-missing/{awb}"
+    try:
+        r = api.post("/api/eval/conversations", json={"awb": awb, "tms_api_key": key})
+        assert r.status_code == 200 and r.json()["messages"]
+        # the pages scanned on the way are cached, so this one needs no TMS call
+        nearby = tms.ndrs[60]["awb"]
+        r2 = api.post("/api/eval/conversations", json={"awb": nearby, "tms_api_key": key})
+        assert r2.status_code == 200
+    finally:
+        ep.PATHS.clear(); ep.PATHS.update(old)

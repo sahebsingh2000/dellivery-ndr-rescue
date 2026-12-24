@@ -445,17 +445,46 @@ def _timers(now: datetime, stats: dict, respect_quiet: bool = True) -> None:
 
 # ------------------------------------------------------------------ eval hook helpers
 
+def _looks_like_ndr(d) -> bool:
+    return isinstance(d, dict) and bool(d.get("awb")) and bool(d.get("reason_code"))
+
+
+def find_ndr(client: TMSClient, awb: str) -> dict:
+    """Find the NDR for one AWB, cheapest way first:
+    1. the NDR endpoint for that shipment,
+    2. the shipment itself (some TMSs embed the NDR),
+    3. the paginated NDR feed, scanned page by page. Every NDR seen on the way
+       is stored, so the next lookup for those AWBs needs no TMS call at all.
+    """
+    for fetch in (client.get_ndr, client.get_shipment):
+        try:
+            d = fetch(awb)
+        except TMSError:
+            continue
+        d = d.get("ndr") if isinstance(d.get("ndr"), dict) else d
+        if _looks_like_ndr(d):
+            return d
+    found = None
+    with SessionLocal() as db:
+        for n in client.iter_ndrs():
+            if _looks_like_ndr(n):
+                upsert_shipment(db, n)
+                if n["awb"] == awb:
+                    found = n
+                    break
+        db.commit()
+    if not found:
+        raise TMSError("client", 404, {"error": "ndr_not_found", "awb": awb})
+    return found
+
+
 def eval_start(awb: str, tms_key: str) -> tuple[str, list[str]]:
-    client = tms_client(tms_key)
-    client.max_attempts = 8   # reads are safe to retry harder; we can't start without the NDR
-    ndr = None
-    try:
-        ndr = client.get_ndr(awb)
-    except TMSError:
-        ndr = None
-    if not ndr or "awb" not in ndr:
-        shipment = client.get_shipment(awb)
-        ndr = shipment.get("ndr") if isinstance(shipment.get("ndr"), dict) else shipment
-        ndr = {**ndr, "awb": awb}
+    with SessionLocal() as db:
+        cached = db.get(Shipment, awb)
+        ndr = dict(cached.raw) if cached is not None and _looks_like_ndr(cached.raw) else None
+    if ndr is None:
+        client = tms_client(tms_key)
+        client.max_attempts = 8   # reads are safe to retry harder; we can't start without the NDR
+        ndr = find_ndr(client, awb)
     conv, sent = ingest_ndr(ndr, channel="eval", tms_key=tms_key)
     return conv.id, sent
