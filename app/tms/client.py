@@ -14,6 +14,11 @@ What it guarantees, and how:
   `Idempotency-Key` derived from the shipment, the action and the payload.
   A retry after a lost response sends the same key, and the TMS dedupes it.
   The same key is reused if the write is retried later from the outbox.
+* A lost response on a TMS that might not honour the key: before every
+  retry of a write (and before giving up), the client reads the shipment
+  back. If the write already landed (the booked date and slot, the new
+  pincode, prepaid, RTO, opted out), it stops and reports success instead
+  of sending it again.
 """
 import hashlib
 import json
@@ -31,10 +36,14 @@ from . import endpoints as ep
 log = logging.getLogger("tms")
 
 
+class _Landed(Exception):
+    """Internal: a failed write turned out to have been applied."""
+
+
 class TMSError(Exception):
     def __init__(self, kind: str, status: int | None = None, body: Any = None):
         super().__init__(f"{kind} (status={status})")
-        self.kind = kind          # "client" (4xx) | "unavailable" (retries ran out) | "circuit_open"
+        self.kind = kind          # "client" (4xx) | "unavailable" (retries ran out) | "circuit_open" | "unknown" (write may have landed)
         self.status = status
         self.body = body
 
@@ -144,13 +153,17 @@ class TMSClient:
         self.http = http or httpx.Client(base_url=self.base_url, timeout=timeout, transport=transport)
         self.http.headers[ep.AUTH_HEADER] = ep.auth_value(api_key)
         self.calls = 0            # for tests and metrics
+        self.verified_by_read = 0 # writes found already applied after a lost response
 
     # ------------------------------------------------------------ core
 
     def _request(self, method: str, path: str, *, json_body: dict | None = None,
-                 params: dict | None = None, headers: dict | None = None) -> httpx.Response:
+                 params: dict | None = None, headers: dict | None = None,
+                 landed: Callable[[], Optional[bool]] | None = None) -> httpx.Response:
         last_exc: Exception | None = None
         for attempt in range(1, self.max_attempts + 1):
+            if attempt > 1 and last_exc is not None and landed is not None:
+                self._check_landed(landed)
             if not self.breaker.allow():
                 raise TMSError("circuit_open")
             self.bucket.acquire(sleep=self.sleep)
@@ -182,7 +195,20 @@ class TMSClient:
             if attempt < self.max_attempts:
                 delay = self.base_delay * (2 ** (attempt - 1))
                 self.sleep(delay + random.uniform(0, delay / 2))
+        if last_exc is not None and landed is not None:
+            self._check_landed(landed)
         raise TMSError("unavailable", getattr(last_exc, "status", None))
+
+    def _check_landed(self, landed: Callable[[], Optional[bool]]) -> None:
+        """After a failed write attempt: if the shipment shows the write, stop with
+        success; if we can't read it, stop without resending (the outbox checks
+        again later); only a clear "not there" lets the retry go ahead."""
+        seen = landed()
+        if seen is True:
+            self.verified_by_read += 1
+            raise _Landed()
+        if seen is None:
+            raise TMSError("unknown")
 
     # ------------------------------------------------------------ reads
 
@@ -241,16 +267,28 @@ class TMSClient:
 
     # ------------------------------------------------------------ writes
 
-    def write(self, awb: str, action: str, payload: dict) -> WriteResult:
+    def write(self, awb: str, action: str, payload: dict, verify_first: bool = False) -> WriteResult:
+        """verify_first: an earlier try may have landed (outbox retries), so look
+        at the shipment before sending anything."""
         path_key = {"reattempt": "reattempt", "address_update": "address", "prepaid": "prepaid",
                     "rto": "rto", "opt_out": "opt_out"}[action]
         path = ep.PATHS[path_key].format(awb=awb)
         body = payload
         key = idempotency_key(awb, action, payload)
         calls_before = self.calls
+        if verify_first:
+            seen = self.write_landed(awb, action, payload)
+            if seen is True:
+                self.verified_by_read += 1
+                return WriteResult("ok", 200, {"verified_by_read": True}, self.calls - calls_before, key)
+            if seen is None:
+                return WriteResult("failed", None, None, self.calls - calls_before, key)
         try:
-            r = self._request("POST", path, json_body=body, headers={"Idempotency-Key": key})
+            r = self._request("POST", path, json_body=body, headers={"Idempotency-Key": key},
+                              landed=lambda: self.write_landed(awb, action, payload))
             return WriteResult("ok", r.status_code, _safe_json(r), self.calls - calls_before, key)
+        except _Landed:
+            return WriteResult("ok", 200, {"verified_by_read": True}, self.calls - calls_before, key)
         except TMSError as e:
             attempts = self.calls - calls_before
             if e.kind == "client":
@@ -262,6 +300,39 @@ class TMSClient:
                     return WriteResult("rejected_pincode", e.status, e.body, attempts, key)
                 return WriteResult("rejected", e.status, e.body, attempts, key)
             return WriteResult("failed", e.status, e.body, attempts, key)
+
+
+    def write_landed(self, awb: str, action: str, payload: dict) -> Optional[bool]:
+        """Does the shipment already show this write? True, False, or None when
+        the shipment can't be read. Used only after a write whose response was
+        lost, so we never send it a second time."""
+        try:
+            ship = self.get_shipment(awb)
+        except TMSError:
+            return None
+        return shipment_shows(ship, action, payload)
+
+
+def shipment_shows(ship: dict, action: str, payload: dict) -> bool:
+    if not isinstance(ship, dict) or not ship:
+        return False
+    status = str(ship.get("status") or "").upper()
+    if action == "reattempt":
+        na = ship.get("next_attempt") or {}
+        same = str(na.get("date")) == str(payload.get("date")) and na.get("slot") == payload.get("slot")
+        # The NDR's own next_attempt could match by chance; a booking also moves the status.
+        return same and (not status or "REATTEMPT" in status or "SCHEDULED" in status)
+    if action == "address_update":
+        addr = ship.get("address") or {}
+        return str(addr.get("pincode")) == str(payload.get("pincode")) and \
+            (addr.get("line1") or "").strip().lower() == (payload.get("line1") or "").strip().lower()
+    if action == "prepaid":
+        return "PREPAID" in status or str(ship.get("payment_mode") or "").lower().startswith("prepaid")
+    if action == "rto":
+        return status.startswith("RTO")
+    if action == "opt_out":
+        return ship.get("opted_out") is True
+    return False
 
 
 def _items(body) -> list:

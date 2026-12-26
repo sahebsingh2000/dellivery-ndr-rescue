@@ -279,7 +279,8 @@ def _perform_write(db, conv: Conversation, write: dict) -> str:
         db.add(wb)
         db.commit()
     try:
-        r = tms_client(conv.tms_key).write(conv.awb, write["action"], payload)
+        # A try that may have landed (lost response) is checked on the shipment before resending.
+        r = tms_client(conv.tms_key).write(conv.awb, write["action"], payload, verify_first=wb.attempts > 0)
     except TMSError as e:     # circuit open or local rate-limit wait too long
         r = None
         err = e.kind

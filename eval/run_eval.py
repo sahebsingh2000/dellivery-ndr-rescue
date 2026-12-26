@@ -54,7 +54,8 @@ def pick_awbs(convs, ndrs):
     return out
 
 
-def run(fail_rate: float, lost_rate: float, limit: int | None = None, verbose: bool = False) -> dict:
+def run(fail_rate: float, lost_rate: float, limit: int | None = None, verbose: bool = False,
+        dedupe: bool = True) -> dict:
     db_file = tempfile.mktemp(suffix=".db")
     os.environ["DATABASE_URL"] = f"sqlite:///{db_file}"
     os.environ.setdefault("LLM_PROVIDER", "mock")
@@ -71,6 +72,7 @@ def run(fail_rate: float, lost_rate: float, limit: int | None = None, verbose: b
 
     init_db()
     tms = MockTMS(fail_rate=fail_rate, lost_rate=lost_rate, rate_limit=10_000, seed=7)
+    tms.honour_idempotency = dedupe
     mock_http = TestClient(create_app(tms))
     key = mock_http.post("/v1/sandbox/tenants").json()["api_key"]
 
@@ -216,9 +218,10 @@ def main():
     ap.add_argument("--fail-rate", type=float, default=0.1)
     ap.add_argument("--lost-rate", type=float, default=0.1)
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--no-dedupe", action="store_true", help="the mock TMS ignores Idempotency-Key")
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args()
-    res = run(a.fail_rate, a.lost_rate, a.limit, a.verbose)
+    res = run(a.fail_rate, a.lost_rate, a.limit, a.verbose, dedupe=not a.no_dedupe)
     out = ROOT / "eval" / "results"
     out.mkdir(exist_ok=True)
     (out / "latest.json").write_text(json.dumps(res, indent=2, ensure_ascii=False))

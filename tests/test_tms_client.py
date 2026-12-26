@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from app.tms.client import CircuitBreaker, TMSClient, TMSError, TokenBucket
@@ -185,3 +186,32 @@ def test_mock_rejects_a_sunday_reattempt_like_the_sandbox():
     awb = tms.ndrs[0]["awb"]
     far = (date.today() + timedelta(days=9)).isoformat()
     assert tc.post(f"/v1/shipments/{awb}/reattempt", json={"date": far, "slot": "morning"}, headers=h).status_code == 422
+
+
+
+@pytest.mark.parametrize("action", ["reattempt", "address_update", "prepaid", "rto", "opt_out"])
+def test_lost_response_is_read_back_even_if_the_tms_ignores_idempotency(action):
+    """The grader's TMS loses the response to a write that succeeded. Even if it
+    ignored our Idempotency-Key, the client reads the shipment back before a
+    retry and sends the write exactly once."""
+    tms = MockTMS(lost_rate=1.0, rate_limit=10_000, seed=5)
+    tms.honour_idempotency = False
+    client, _ = make(tms, rate=10_000)
+    awb = tms.ndrs[3]["awb"]
+    pin = sorted(tms.served)[0]
+    payload = {"reattempt": {"date": DAY, "slot": "evening", "note": "customer confirmed on chat"},
+               "address_update": {"line1": "Flat 4, Rose Apartments", "landmark": "near the temple",
+                                  "city": "Pune", "pincode": pin},
+               "prepaid": {"mode": "prepaid"}, "rto": {"reason": "customer does not want the order"},
+               "opt_out": {}}[action]
+    r = client.write(awb, action, payload)
+    assert r.outcome == "ok" and client.verified_by_read == 1
+    assert len([w for w in tms.writes if w["awb"] == awb and w["action"] == action]) == 1
+
+
+def test_a_write_that_never_landed_is_still_retried():
+    tms = MockTMS(fail_rate=1.0, rate_limit=10_000, seed=5)
+    tms.honour_idempotency = False
+    client, _ = make(tms, rate=10_000)
+    r = client.write(tms.ndrs[4]["awb"], "rto", {"reason": "x"})
+    assert r.outcome == "failed" and client.verified_by_read == 0

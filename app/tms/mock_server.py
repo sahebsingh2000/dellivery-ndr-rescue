@@ -34,6 +34,7 @@ class MockTMS:
     def __init__(self, fail_rate: float = 0.0, lost_rate: float = 0.0, rate_limit: int = ep.RATE_LIMIT_PER_MIN,
                  seed: int | None = None, events: list[dict] | None = None):
         self.fail_rate, self.lost_rate, self.rate_limit = fail_rate, lost_rate, rate_limit
+        self.honour_idempotency = True   # False: a TMS that ignores Idempotency-Key
         self.rng = random.Random(seed)
         self.keys: set[str] = set()
         self.calls: dict[str, deque] = defaultdict(deque)
@@ -163,7 +164,7 @@ def create_app(tms: MockTMS | None = None) -> FastAPI:
             raise HTTPException(422, {"error": "INVALID_DATE", "message": "today to 3 days ahead (IST), not Sunday"})
 
     def do_write(action: str, awb: str, body: dict, idem_key: str | None):
-        if idem_key and idem_key in tms.idem:
+        if idem_key and tms.honour_idempotency and idem_key in tms.idem:
             return tms.idem[idem_key]
         if awb not in tms.by_awb:
             raise HTTPException(404, {"error": "NOT_FOUND"})
@@ -185,6 +186,8 @@ def create_app(tms: MockTMS | None = None) -> FastAPI:
             tms.next_attempt[awb] = {"date": body["date"], "slot": body["slot"]}
         elif action == "address_update":
             tms.status[awb] = "ADDRESS_UPDATED"
+            n = tms.by_awb[awb]
+            n["address"] = {**(n.get("address") or {}), **{k: body.get(k) for k in ("line1", "landmark", "city", "pincode") if k in body}}
         elif action == "prepaid":
             tms.status[awb] = tms.payment_mode[awb] = "PREPAID_PENDING"
             resp["payment_mode"] = "PREPAID_PENDING"
