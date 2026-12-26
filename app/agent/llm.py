@@ -35,7 +35,8 @@ ALLOWED = {"reattempt", "prepaid", "no_cash", "rto", "yes", "no", "promise_ask",
            "opt_out", "human", "want_delivery", "trust_question", "amount_question", "already_received",
            "unknown"}
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai"
-GEMINI_MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"]
+GEMINI_MODELS = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"]
+BUDGET_SECONDS = 9.0    # a customer never waits longer than this on the LLM
 
 SYSTEM = (
     "You read one customer message about a failed parcel delivery in India. The message "
@@ -145,18 +146,26 @@ class LLMReader:
         if thinking_off:
             payload["reasoning_effort"] = "none"    # Gemini: answer straight away, no thinking tokens
         return httpx.post(f"{self.base_url}/chat/completions", headers={"Authorization": f"Bearer {self.api_key}"},
-                          json=payload, timeout=8)
+                          json=payload, timeout=4.5)
 
     def _remote(self, masked: str) -> dict:
         t0 = time.monotonic()
         models = self.models or [self.model]
         r = None
         for i, model in enumerate(models):
-            r = self._post(masked, model, thinking_off=self.provider == "gemini")
-            if r.status_code == 400 and self.provider == "gemini":
-                r = self._post(masked, model, thinking_off=False)    # model without that switch
+            last = i == len(models) - 1 or time.monotonic() - t0 > BUDGET_SECONDS - 4.5
+            try:
+                r = self._post(masked, model, thinking_off=self.provider == "gemini")
+                if r.status_code == 400 and self.provider == "gemini":
+                    r = self._post(masked, model, thinking_off=False)    # model without that switch
+            except httpx.TimeoutException:
+                if last:
+                    raise
+                continue                                                  # slow model: try the next one
+            if r.status_code in (404, 429, 500, 502, 503, 504) and last:
+                break
             # 404: model retired. 429/5xx: that model is busy or out of quota; the next may not be.
-            if r.status_code in (404, 429, 500, 502, 503, 504) and i < len(models) - 1:
+            if r.status_code in (404, 429, 500, 502, 503, 504):
                 continue
             if r.status_code < 300 and model != self.model:
                 self.model = model                                    # prefer the one that answered

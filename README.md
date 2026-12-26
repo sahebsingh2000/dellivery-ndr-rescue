@@ -61,7 +61,7 @@ Open http://localhost:8000. For the mock TMS, get a key with `curl -X POST local
 ## Tests and eval
 
 ```bash
-pytest -q                                   # 257 tests: parser, 95 unseen phrasings, 48 hidden-style chats, engine edge cases, TMS client under failure, HTTP hooks, voice call, poller, webhook, lost-response read-back
+pytest -q                                   # 258 tests: parser, 95 unseen phrasings, 48 hidden-style chats, engine edge cases, TMS client under failure, HTTP hooks, voice call, poller, webhook, lost-response read-back
 python -m eval.run_eval                     # the 300 sample conversations, 10% TMS 500s, 10% lost responses
 python -m eval.run_eval --fail-rate 0.6 --lost-rate 0.3 --no-dedupe   # a TMS that ignores Idempotency-Key
 ```
@@ -83,7 +83,7 @@ The harness checks writes, not just labels: one re-attempt with the right date a
 
 1. Push this repo to GitHub (public).
 2. On [Render](https://render.com) create a web service from the repo; `render.yaml` sets the build and start commands. The live link uses SQLite on the free instance. For data that survives restarts, create a free [Neon](https://neon.tech) Postgres project and set `DATABASE_URL`.
-3. In the service's **Environment** tab set `TMS_BASE_URL` (the sandbox), `SESSION_SECRET` and `CRON_TOKEN`. For the LLM fallback, the simplest is a free Google AI Studio key in `GEMINI_API_KEY` (the app picks Gemini Flash by itself and falls back to an older Flash model if one is retired). Any OpenAI-compatible host works too: `LLM_PROVIDER=openai_compatible`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`. With no key it runs on rules alone (`LLM_PROVIDER=mock`). The LLM only ever sees masked text, returns a fixed JSON shape that is validated, never writes a customer message, and rests for 5 minutes after a rate limit or timeout so a free-tier quota can't slow chats down.
+3. In the service's **Environment** tab set `TMS_BASE_URL` (the sandbox), `SESSION_SECRET` and `CRON_TOKEN`. For the LLM fallback, the simplest is a free Google AI Studio key in `GEMINI_API_KEY` (the app tries Gemini Flash-Lite, then Flash, and moves to the next model when one is retired, busy or slow, so a customer never waits more than about 9 seconds on it). Any OpenAI-compatible host works too: `LLM_PROVIDER=openai_compatible`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`. With no key it runs on rules alone (`LLM_PROVIDER=mock`). The LLM only ever sees masked text, returns a fixed JSON shape that is validated, never writes a customer message, and rests for 5 minutes after a rate limit or timeout so a free-tier quota can't slow chats down.
 4. A service created from a public Git URL doesn't redeploy on push: use **Manual Deploy > Deploy latest commit**.
 
 Background work (reminders, the voice call, desk hand-offs, outbox retries and polling) runs inside the app every `BACKGROUND_TICK_SECONDS` (120 by default) while it is awake. `/api/cron/tick?token=<CRON_TOKEN>` runs the same tick for an outside pinger, and the `tick` workflow pings `/healthz` every 10 minutes to keep the free instance awake.

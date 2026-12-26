@@ -93,6 +93,15 @@ def test_busy_model_hands_over_to_the_next(gemini, monkeypatch):
     assert gemini.model == llm.GEMINI_MODELS[1] and gemini.cooldown_until == 0.0
 
 
+def test_slow_model_hands_over_to_the_next(gemini, monkeypatch):
+    def post(url, headers, json, timeout):
+        if json["model"] == llm.GEMINI_MODELS[0]:
+            raise llm.httpx.ReadTimeout("slow")
+        return answer({"intent": "yes"})
+    monkeypatch.setattr(llm.httpx, "post", post)
+    assert gemini("theek hai", "hinglish").intent == "yes" and gemini.model == llm.GEMINI_MODELS[1]
+
+
 def test_no_key_means_mock(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.setenv("LLM_PROVIDER", "mock")
