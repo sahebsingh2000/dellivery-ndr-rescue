@@ -159,7 +159,8 @@ def upsert_shipment(db, ndr: dict) -> Shipment:
     return s
 
 
-def ingest_ndr(ndr: dict, channel: str = "web", tms_key: str | None = None) -> tuple[Conversation, list[str]]:
+def ingest_ndr(ndr: dict, channel: str = "web", tms_key: str | None = None,
+               tms_opted_out: bool = False) -> tuple[Conversation, list[str]]:
     """Create the conversation for an NDR (once per NDR) and send the first message."""
     with SessionLocal() as db:
         ship = upsert_shipment(db, ndr)
@@ -174,10 +175,11 @@ def ingest_ndr(ndr: dict, channel: str = "web", tms_key: str | None = None) -> t
         db.add(conv)
         _event(db, conv, "ndr_received", {"reason": ship.reason_code, "attempt": ship.attempt_no,
                                           "remark": ship.courier_remark})
-        if db.get(OptOut, phone_hash(ship.customer_phone)):
+        if tms_opted_out or db.get(OptOut, phone_hash(ship.customer_phone)):
+            # Opted out before, here or in the TMS: never message again.
             st = engine.ConvState(status="opted_out", outcome="opt_out")
             _save_state(conv, st)
-            _event(db, conv, "skipped_opted_out", {})
+            _event(db, conv, "skipped_opted_out", {"source": "tms" if tms_opted_out else "local"})
             db.commit()
             return conv, []
         res = engine.start(ndr_dict(ship), _ctx(db, conv, ship))
@@ -244,20 +246,27 @@ def _masked_detail(detail: dict) -> dict:
     return {k: (mask_pii(v) if isinstance(v, str) else v) for k, v in (detail or {}).items()}
 
 
-def _tms_payload(write: dict) -> dict:
+def _tms_payload(write: dict, city: str | None = None) -> dict:
+    """The body for each TMS write, as the sandbox docs name the fields. Every
+    value is fixed by what the customer confirmed, so a retry of the same
+    confirmed outcome always produces the same Idempotency-Key."""
     a = write["action"]
     if a == "reattempt":
-        return {"date": write["date"], "slot": write["slot"]}
+        return {"date": write["date"], "slot": write["slot"], "note": "customer confirmed on chat"}
     if a == "address_update":
-        return {"line1": write["line1"], "landmark": write["landmark"], "pincode": write["pincode"]}
+        return {"line1": write["line1"], "landmark": write["landmark"],
+                "city": write.get("city") or city or "", "pincode": write["pincode"]}
+    if a == "prepaid":
+        return {"mode": "prepaid"}
     if a == "rto":
-        return {"reason": "customer_confirmed_not_wanted"}
+        return {"reason": write.get("reason") or "customer does not want the order"}
     return {}
 
 
 def _perform_write(db, conv: Conversation, write: dict) -> str:
     """Write to the TMS through the outbox. Returns ok | rejected | rejected_pincode | failed."""
-    payload = _tms_payload(write)
+    ship = db.get(Shipment, conv.awb)
+    payload = _tms_payload(write, ((ship.address or {}) if ship else {}).get("city"))
     key = idempotency_key(conv.awb, write["action"], payload)
     wb = db.scalars(select(WriteBack).where(WriteBack.idempotency_key == key)).first()
     if wb and wb.status == "ok":
@@ -470,10 +479,10 @@ def _looks_like_ndr(d) -> bool:
 
 def find_ndr(client: TMSClient, awb: str) -> dict:
     """Find the NDR for one AWB, cheapest way first:
-    1. the NDR endpoint for that shipment,
-    2. the shipment itself (some TMSs embed the NDR),
+    1. GET /v1/ndr?awb= (one call),
+    2. the shipment itself, in case it embeds the NDR,
     3. the paginated NDR feed, scanned page by page. Every NDR seen on the way
-       is stored, so the next lookup for those AWBs needs no TMS call at all.
+       is stored, so a later lookup for those AWBs can fall back to it.
     """
     for fetch in (client.get_ndr, client.get_shipment):
         try:
@@ -485,12 +494,18 @@ def find_ndr(client: TMSClient, awb: str) -> dict:
             return d
     found = None
     with SessionLocal() as db:
-        for n in client.iter_ndrs():
-            if _looks_like_ndr(n):
-                upsert_shipment(db, n)
-                if n["awb"] == awb:
-                    found = n
-                    break
+        for status in ("open", None):
+            try:
+                for n in client.iter_ndrs(status=status):
+                    if _looks_like_ndr(n):
+                        upsert_shipment(db, n)
+                        if n["awb"] == awb:
+                            found = n
+                            break
+            except TMSError:
+                break
+            if found:
+                break
         db.commit()
     if not found:
         raise TMSError("client", 404, {"error": "ndr_not_found", "awb": awb})
@@ -498,12 +513,24 @@ def find_ndr(client: TMSClient, awb: str) -> dict:
 
 
 def eval_start(awb: str, tms_key: str) -> tuple[str, list[str]]:
-    with SessionLocal() as db:
-        cached = db.get(Shipment, awb)
-        ndr = dict(cached.raw) if cached is not None and _looks_like_ndr(cached.raw) else None
-    if ndr is None:
-        client = tms_client(tms_key)
-        client.max_attempts = 8   # reads are safe to retry harder; we can't start without the NDR
+    """Start the conversation for one shipment's NDR, read fresh from the TMS
+    with the caller's key. A copy seen earlier is used only if the TMS can't
+    be reached, because a new NDR may have been raised on the same AWB."""
+    client = tms_client(tms_key)
+    client.max_attempts = 8       # reads are safe to retry harder; we can't start without the NDR
+    try:
         ndr = find_ndr(client, awb)
-    conv, sent = ingest_ndr(ndr, channel="eval", tms_key=tms_key)
+    except TMSError as e:
+        with SessionLocal() as db:
+            cached = db.get(Shipment, awb)
+            ndr = dict(cached.raw) if cached is not None and _looks_like_ndr(cached.raw) else None
+        if ndr is None:
+            raise e
+    opted_out = False
+    if not (ndr.get("opted_out") is False):
+        try:
+            opted_out = bool(client.get_shipment(awb).get("opted_out"))
+        except TMSError:
+            opted_out = bool(ndr.get("opted_out"))
+    conv, sent = ingest_ndr(ndr, channel="eval", tms_key=tms_key, tms_opted_out=opted_out)
     return conv.id, sent

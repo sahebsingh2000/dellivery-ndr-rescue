@@ -91,6 +91,15 @@ def cron_tick(request: Request):
     return services.tick()
 
 
+@app.get("/api/selfcheck")
+def selfcheck(request: Request):
+    """Live smoke test against the TMS sandbox with a throwaway tenant (see app/selfcheck.py)."""
+    if not config.CRON_TOKEN or request.query_params.get("token") != config.CRON_TOKEN:
+        raise HTTPException(403, "bad token")
+    from .selfcheck import run
+    return run()
+
+
 # ============================================================ customer chat (the WhatsApp-style channel)
 
 def _conv_by_token(db, token: str) -> Conversation:

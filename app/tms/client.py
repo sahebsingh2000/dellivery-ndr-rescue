@@ -142,7 +142,7 @@ class TMSClient:
         self.bucket = bucket or _bucket_for(api_key)
         self.breaker = breaker or _breaker_for(api_key)
         self.http = http or httpx.Client(base_url=self.base_url, timeout=timeout, transport=transport)
-        self.http.headers[ep.AUTH_HEADER] = api_key
+        self.http.headers[ep.AUTH_HEADER] = ep.auth_value(api_key)
         self.calls = 0            # for tests and metrics
 
     # ------------------------------------------------------------ core
@@ -186,16 +186,16 @@ class TMSClient:
 
     # ------------------------------------------------------------ reads
 
-    def iter_ndrs(self, since: str | None = None, max_pages: int = 100) -> Iterator[dict]:
-        """Yield every NDR across pages. Stops on an empty page or when the
-        response says there is no next page."""
+    def iter_ndrs(self, status: str | None = "open", max_pages: int = 100) -> Iterator[dict]:
+        """Yield every NDR across pages. Stops when next_page is null, or on an
+        empty page if the TMS sends no next_page at all."""
         page = 1
         for _ in range(max_pages):
             params = {"page": page, "per_page": ep.PAGE_SIZE}
-            if since:
-                params["since"] = since
+            if status:
+                params["status"] = status
             body = _safe_json(self._request("GET", ep.PATHS["list_ndrs"], params=params)) or {}
-            items = body.get("items") or body.get("data") or body.get("ndrs") or (body if isinstance(body, list) else [])
+            items = _items(body)
             for it in items:
                 yield it
             if not items:
@@ -204,7 +204,7 @@ class TMSClient:
                 nxt, has_more = body.get("next_page"), body.get("has_more")
                 if not nxt and has_more is not True:
                     return
-                page = nxt or page + 1
+                page = nxt if isinstance(nxt, int) else page + 1
             else:
                 if len(items) < ep.PAGE_SIZE:
                     return
@@ -214,7 +214,18 @@ class TMSClient:
         return _safe_json(self._request("GET", ep.PATHS["get_shipment"].format(awb=awb))) or {}
 
     def get_ndr(self, awb: str) -> dict:
-        return _safe_json(self._request("GET", ep.PATHS["get_ndr_by_awb"].format(awb=awb))) or {}
+        """The NDR for one shipment: GET /v1/ndr?awb=. If the TMS holds more
+        than one for the AWB, the open one from the latest attempt wins."""
+        body = _safe_json(self._request("GET", ep.PATHS["list_ndrs"], params={"awb": awb})) or {}
+        items = [n for n in _items(body) if isinstance(n, dict) and n.get("awb") == awb] or \
+            ([body] if isinstance(body, dict) and body.get("awb") == awb else [])
+        if not items:
+            return {}
+
+        def rank(n):
+            is_open = str(n.get("status", "open")).lower() not in ("closed", "resolved")
+            return (is_open, str(n.get("attempted_at") or n.get("created_at") or ""), n.get("attempt_no") or 0)
+        return max(items, key=rank)
 
     def pincode_serviceable(self, pincode: str) -> Optional[bool]:
         """True/False from the TMS, or None if it couldn't be checked."""
@@ -224,6 +235,8 @@ class TMSClient:
             if e.kind == "client" and e.status in (404, 422):
                 return False
             return None
+        if body.get("valid") is False:
+            return False
         return bool(body.get("serviceable", body.get("is_serviceable", False)))
 
     # ------------------------------------------------------------ writes
@@ -232,7 +245,7 @@ class TMSClient:
         path_key = {"reattempt": "reattempt", "address_update": "address", "prepaid": "prepaid",
                     "rto": "rto", "opt_out": "opt_out"}[action]
         path = ep.PATHS[path_key].format(awb=awb)
-        body = {"awb": awb, **payload} if action == "opt_out" else payload
+        body = payload
         key = idempotency_key(awb, action, payload)
         calls_before = self.calls
         try:
@@ -249,6 +262,16 @@ class TMSClient:
                     return WriteResult("rejected_pincode", e.status, e.body, attempts, key)
                 return WriteResult("rejected", e.status, e.body, attempts, key)
             return WriteResult("failed", e.status, e.body, attempts, key)
+
+
+def _items(body) -> list:
+    if isinstance(body, list):
+        return body
+    if isinstance(body, dict):
+        for k in ("data", "items", "ndrs", "results"):
+            if isinstance(body.get(k), list):
+                return body[k]
+    return []
 
 
 def _safe_json(r: httpx.Response):

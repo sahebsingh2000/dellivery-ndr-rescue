@@ -1,0 +1,115 @@
+"""Live smoke test against the TMS sandbox: /api/selfcheck?token=<CRON_TOKEN>.
+
+It creates its own throwaway sandbox tenant (so it never touches anyone
+else's data), then runs the same path a grader's harness would:
+
+  1. POST /v1/sandbox/tenants            get a key
+  2. GET  /v1/ndr?status=open            the feed and its envelope
+  3. the test hook flow in-process       eval_start -> "tomorrow evening" -> "yes"
+  4. GET  /v1/shipments/{awb}            did the re-attempt land, exactly once
+  5. GET  /v1/pincodes/...               a served pincode and a malformed one
+  6. a write the TMS must refuse         a re-attempt 9 days out, to see its error format
+
+The report shows field names, statuses and the bot's replies, never customer
+names, phone numbers or addresses. About 10 TMS calls, well under the limit.
+"""
+import time
+from datetime import timedelta
+
+import httpx
+
+from . import config, services
+from .agent.dates import IST
+from .agent.safety import mask_pii
+from .tms import endpoints as ep
+
+
+def _shape(v, depth: int = 0):
+    """Keys and types only, so the report carries no customer data."""
+    if isinstance(v, dict):
+        return {k: _shape(x, depth + 1) for k, x in v.items()} if depth < 2 else "{...}"
+    if isinstance(v, list):
+        return [_shape(v[0], depth + 1), f"({len(v)} items)"] if v else []
+    return type(v).__name__
+
+
+def run() -> dict:
+    base = config.TMS_BASE_URL.rstrip("/")
+    report: dict = {"tms_base_url": base, "steps": []}
+
+    def step(name, ok, **info):
+        report["steps"].append({"step": name, "ok": bool(ok), **info})
+        return ok
+
+    t0 = time.time()
+    try:
+        r = httpx.post(base + ep.PATHS["create_tenant"], json={"name": "ndr-rescue-selfcheck"}, timeout=20)
+        body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+        key = body.get("api_key") or body.get("key") or body.get("token")
+        if not step("create_tenant", r.status_code < 300 and key, status=r.status_code, shape=_shape(body)):
+            return report
+    except Exception as e:  # noqa: BLE001 - this is a diagnostic
+        step("create_tenant", False, error=type(e).__name__)
+        return report
+
+    client = services.tms_client(key)
+    try:
+        r = client._request("GET", ep.PATHS["list_ndrs"], params={"status": "open", "page": 1, "per_page": 5})
+        feed = r.json()
+        items = feed.get("data") or []
+        step("ndr_feed", items, envelope=sorted(feed.keys()) if isinstance(feed, dict) else type(feed).__name__,
+             item_shape=_shape(items[0]) if items else None, total=feed.get("total"))
+    except services.TMSError as e:
+        step("ndr_feed", False, error=e.kind, status=e.status, body=e.body)
+        return report
+
+    target = next((n for n in items if n.get("reason_code") in ("CUSTOMER_NOT_REACHABLE", "FUTURE_DELIVERY_REQUESTED")),
+                  items[0] if items else None)
+    if not target:
+        return report
+    awb = target["awb"]
+    name = ((target.get("customer") or {}).get("name") or "")
+    known = [name, *name.split(), (target.get("address") or {}).get("line1", "")]
+
+    def clean(texts):
+        return [mask_pii(t, known) for t in texts]
+    try:
+        conv_id, first = services.eval_start(awb, key)
+        step("hook_start", first, reason=target.get("reason_code"), replies=clean(first))
+        want = "tomorrow evening"          # a Sunday is moved to Monday and read back
+        r1 = services.customer_message(conv_id, want)
+        step("hook_reply_slot", r1, said=want, replies=clean(r1))
+        r2 = services.customer_message(conv_id, "yes")
+        step("hook_reply_yes", r2, replies=clean(r2))
+    except services.TMSError as e:
+        step("hook_flow", False, error=e.kind, status=e.status, body=e.body)
+        return report
+
+    try:
+        ship = client.get_shipment(awb)
+        tl = ship.get("timeline") or []
+        n_re = sum(1 for x in tl if "reattempt" in str(x.get("event", "")).lower() or "reattempt" in str(x).lower())
+        step("shipment_after_write", ship.get("next_attempt"), shipment_shape=_shape(ship),
+             status=ship.get("status"), next_attempt=ship.get("next_attempt"), reattempt_events=n_re)
+    except services.TMSError as e:
+        step("shipment_after_write", False, error=e.kind, status=e.status)
+
+    for pin in (target.get("address", {}).get("pincode") or "400021", "40002"):
+        try:
+            body = client._request("GET", ep.PATHS["check_pincode"].format(pincode=pin)).json()
+            step(f"pincode_{'served' if len(pin) == 6 else 'malformed'}", True, response=body)
+        except services.TMSError as e:
+            step(f"pincode_{pin}", False, error=e.kind, status=e.status, body=e.body)
+
+    far = (services.datetime.now(IST).date() + timedelta(days=9)).isoformat()
+    try:
+        client._request("POST", ep.PATHS["reattempt"].format(awb=awb),
+                        json_body={"date": far, "slot": "morning", "note": "selfcheck: must be refused"},
+                        headers={"Idempotency-Key": f"selfcheck-{awb}-{far}"})
+        step("tms_refuses_bad_date", False, note="the TMS accepted a date 9 days out")
+    except services.TMSError as e:
+        step("tms_refuses_bad_date", e.kind == "client", status=e.status, body=e.body)
+
+    report["seconds"] = round(time.time() - t0, 1)
+    report["ok"] = all(s["ok"] for s in report["steps"])
+    return report

@@ -92,22 +92,52 @@ def test_console_needs_login(env):
     assert api.get("/console/metrics").status_code == 200
 
 
-def test_ndr_found_through_the_feed_when_the_lookup_endpoint_is_missing(env):
+def test_ndr_found_through_the_feed_when_the_awb_lookup_returns_nothing(env, monkeypatch):
     api, tms, key = env
-    from app.tms import endpoints as ep
+    from app.tms.client import TMSClient
     awb = tms.ndrs[120]["awb"]                     # on page 3 of the feed
-    old = dict(ep.PATHS)
-    ep.PATHS["get_ndr_by_awb"] = "/v1/does-not-exist/{awb}"
-    ep.PATHS["get_shipment"] = "/v1/also-missing/{awb}"
+    monkeypatch.setattr(TMSClient, "get_ndr", lambda self, a: {})
+    r = api.post("/api/eval/conversations", json={"awb": awb, "tms_api_key": key})
+    assert r.status_code == 200 and r.json()["messages"]
+
+
+def test_cached_ndr_is_used_only_when_the_tms_is_down(env):
+    api, tms, key = env
+    awb = [n["awb"] for n in tms.ndrs if n["reason_code"] == "COD_NOT_READY"][3]
+    assert api.post("/api/eval/conversations", json={"awb": awb, "tms_api_key": key}).status_code == 200
+    tms.fail_rate = 1.0
     try:
         r = api.post("/api/eval/conversations", json={"awb": awb, "tms_api_key": key})
         assert r.status_code == 200 and r.json()["messages"]
-        # the pages scanned on the way are cached, so this one needs no TMS call
-        nearby = tms.ndrs[60]["awb"]
-        r2 = api.post("/api/eval/conversations", json={"awb": nearby, "tms_api_key": key})
-        assert r2.status_code == 200
     finally:
-        ep.PATHS.clear(); ep.PATHS.update(old)
+        tms.fail_rate = 0.0
+
+
+def test_customer_opted_out_in_the_tms_gets_no_message(env):
+    api, tms, key = env
+    awb = [n["awb"] for n in tms.ndrs if n["reason_code"] == "ADDRESS_ISSUE"][9]
+    tms.opted_out.add(awb)
+    r = api.post("/api/eval/conversations", json={"awb": awb, "tms_api_key": key})
+    assert r.status_code == 200 and r.json()["messages"] == []
+
+
+def test_writes_use_the_sandbox_field_names(env):
+    api, tms, key = env
+    pre = [n for n in tms.ndrs if n["reason_code"] == "COD_NOT_READY"][11]
+    cid = api.post("/api/eval/conversations", json={"awb": pre["awb"], "tms_api_key": key}).json()["conversation_id"]
+    api.post(f"/api/eval/conversations/{cid}/messages", json={"text": "I will pay online"})
+    api.post(f"/api/eval/conversations/{cid}/messages", json={"text": "yes"})
+    w = [x for x in tms.writes if x["awb"] == pre["awb"]]
+    assert w and w[0]["action"] == "prepaid" and w[0]["body"] == {"mode": "prepaid"}
+
+    adr = [n for n in tms.ndrs if n["reason_code"] == "ADDRESS_ISSUE"][12]
+    cid = api.post("/api/eval/conversations", json={"awb": adr["awb"], "tms_api_key": key}).json()["conversation_id"]
+    api.post(f"/api/eval/conversations/{cid}/messages",
+             json={"text": "Flat 12, Lake View Towers, near City Mall, pincode 400021"})
+    api.post(f"/api/eval/conversations/{cid}/messages", json={"text": "yes"})
+    w = [x for x in tms.writes if x["awb"] == adr["awb"]]
+    assert w and set(w[0]["body"]) == {"line1", "landmark", "city", "pincode"}
+    assert w[0]["body"]["city"] == adr["address"]["city"]
 
 
 def test_queued_booking_whose_slot_has_passed_goes_to_a_person(env):
