@@ -123,6 +123,10 @@ HUMAN = ["human", "agent", "real person", "talk to someone", "call me", "custome
          "மனிதர்", "அழையுங்கள்"]
 
 
+QUESTION_WORDS = ["who", "what", "why", "how", "kaun", "kya", "kyun", "kaise", "kab", "कौन", "क्या",
+                  "क्यों", "कैसे", "यார்", "யார்", "என்ன", "ஏன்", "எப்படி"]
+
+
 @dataclass
 class Parsed:
     intent: str                     # see INTENTS
@@ -280,32 +284,43 @@ def _strip_preamble(part: str) -> str:
     for sep in [": ", ". ", "। ", "! "]:
         if sep in part:
             part = part.rsplit(sep, 1)[1]
-    part = re.sub(r"^(it is|it's|its|address is|new address|full address)\s+", "", part, flags=re.I)
+    part = re.sub(r"^(it is|it's|its|my address is|address is|the address is|new address( is)?|full address( is)?|correct address( is)?)\s*[:\-]?\s*", "", part, flags=re.I)
     return part.strip()
+
+
+_LM_BEFORE = re.compile(r"(?:^|\s)(near|landmark\s*[:\-]?|opposite|opp\.?|behind|next to|beside|in front of)\s+", re.I)
 
 
 def extract_address(text: str):
     """Split an address message into (line1, landmark, pincode, bad_pincode).
-    Works on comma-separated addresses, the way customers type them."""
+    Works on comma-separated addresses, the way customers type them, and on
+    one long line ("House 45 Sector 15 near HDFC Bank pincode 122001")."""
     pincode, bad = extract_pincode(text)
-    parts = [p.strip() for p in re.split(r",|\n", text) if p.strip()]
+    # Take the pincode (and the word "pincode") out before splitting the rest.
+    body = re.sub(PIN_WORDS.pattern + r"\d{3,7}(?!\d)", " ", text, flags=re.I)
+    for num in (pincode, bad):
+        if num:
+            body = re.sub(r"(?<!\d)" + num + r"(?!\d)", " ", body)
+    parts = [p.strip(" .-") for p in re.split(r",|\n|;", body) if p.strip(" .-")]
     if not parts:
         return None, None, pincode, bad
-    parts[0] = _strip_preamble(parts[0])
+    parts = [_strip_preamble(p) for p in parts]
+    # A phone number or "call me" is not part of the address.
+    parts = [p for p in parts if p and not re.search(r"(?<!\d)[6-9]\d{9}(?!\d)|\bcall me\b|\bphone\b", p, re.I)]
     line_parts, landmark = [], None
     for p in parts:
-        low = p.lower()
-        if re.search(r"\d{5,7}", p) and (PIN_WORDS.search(p) or re.fullmatch(r"[\d\s.]+", p)):
-            continue  # the pincode part
         lm = None
-        for m in LANDMARK_MARKERS_BEFORE:
-            if low.startswith(m):
-                lm = p[len(m):]
-        for m in LANDMARK_MARKERS_AFTER:
-            if m.strip() in p:
-                lm = p.split(m.strip())[0]
+        m = _LM_BEFORE.search(p)
+        if m:
+            head, lm = p[:m.start()].strip(" .-"), p[m.end():]
+            if head and landmark is None:
+                line_parts.append(head)
+        for mk in LANDMARK_MARKERS_AFTER:
+            if mk.strip() in p:
+                lm = p.split(mk.strip())[0]
         if lm is not None:
-            landmark = lm.strip(" .")
+            if landmark is None and lm.strip(" .-"):
+                landmark = lm.strip(" .-")
             continue
         if landmark is None:
             line_parts.append(p.strip(" ."))
@@ -358,7 +373,11 @@ def parse(text: str) -> Parsed:
     night = _has(t, NIGHT)
     nxt = _has(t, NEXT_WEEK)
     wants = _has(t, DELIVERY_VERBS)
-    if slot or night or ((day is not None or weekday is not None or nxt) and wants):
+    question = "?" in t or _has(t, QUESTION_WORDS)
+    short = len(_tokens(t)) <= 5 and not question
+    if slot or night or ((day is not None or weekday is not None or nxt) and (wants or short)):
+        # A short reply that is just a day ("day after tomorrow", "kal") is an answer
+        # to "which day?"; a long one needs a delivery word to count.
         return Parsed("reattempt", day_offset=day, weekday=weekday, slot=slot, night=night, next_week=nxt)
 
     if _has(t, NO_CASH):
