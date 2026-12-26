@@ -160,3 +160,69 @@ def test_queued_booking_whose_slot_has_passed_goes_to_a_person(env):
     with SessionLocal() as db:
         from app.db import Conversation
         assert db.get(Conversation, cid).status == "handed_off"
+
+
+def _voice_conv(api, tms, key, reason="CUSTOMER_NOT_REACHABLE", k=21):
+    from app.db import WriteBack
+    from app.db import SessionLocal as S
+    with S() as db:
+        written = {w.awb for w in db.query(WriteBack).all()}
+    awb = [n["awb"] for n in tms.ndrs if n["reason_code"] == reason and n["awb"] not in written][k]
+    return api.post("/api/eval/conversations", json={"awb": awb, "tms_api_key": key}).json()["conversation_id"], awb
+
+
+def _silence(cid, minutes):
+    from datetime import timedelta
+    from app.db import Conversation, SessionLocal
+    with SessionLocal() as db:
+        last = db.get(Conversation, cid).last_bot_at
+    return services.tick(now=last + timedelta(minutes=minutes), poll=False, respect_quiet=False)
+
+
+def test_no_reply_gets_one_reminder_one_call_then_the_desk(env):
+    api, tms, key = env
+    from app.db import Conversation, Event, SessionLocal
+    cid, awb = _voice_conv(api, tms, key)
+    def kinds_now():
+        with SessionLocal() as db:
+            return [e.kind for e in db.query(Event).filter(Event.conversation_id == cid)]
+    _silence(cid, 61)
+    assert kinds_now().count("reminder_sent") == 1 and "voice_call_placed" not in kinds_now()
+    _silence(cid, 61)
+    assert kinds_now().count("voice_call_placed") == 1 and "handed_to_desk" not in kinds_now()
+    _silence(cid, 61)
+    with SessionLocal() as db:
+        c = db.get(Conversation, cid)
+        kinds = [e.kind for e in db.query(Event).filter(Event.conversation_id == cid)]
+    assert c.status == "handed_off" and c.outcome == "no_reply"
+    assert kinds.count("reminder_sent") == 1 and kinds.count("voice_call_placed") == 1
+
+
+def test_voice_keypad_books_through_the_same_read_back(env):
+    api, tms, key = env
+    from app.db import Conversation, SessionLocal
+    cid, awb = _voice_conv(api, tms, key, k=22)
+    _silence(cid, 61); _silence(cid, 61)
+    with SessionLocal() as db:
+        token = db.get(Conversation, cid).token
+    assert api.get(f"/c/{token}/messages").json()["ringing"] is True
+    v = api.post(f"/call/{token}/answer").json()
+    assert "2" in v["keys"] and v["voice"].endswith("-IN")
+    r = api.post(f"/call/{token}/press", json={"digit": "2"}).json()
+    assert r["keys"] == ["1", "2"] and not tms.reattempts_for(awb)       # read back first, nothing written
+    r = api.post(f"/call/{token}/press", json={"digit": "1"}).json()
+    assert r["done"] and len(tms.reattempts_for(awb)) == 1
+    assert tms.reattempts_for(awb)[0]["body"]["slot"] == "evening"
+    assert api.post(f"/call/{token}/press", json={"digit": "1"}).status_code == 400
+
+
+def test_voice_keypad_9_opts_out(env):
+    api, tms, key = env
+    from app.db import Conversation, SessionLocal
+    cid, awb = _voice_conv(api, tms, key, k=23)
+    _silence(cid, 61); _silence(cid, 61)
+    with SessionLocal() as db:
+        token = db.get(Conversation, cid).token
+    api.post(f"/call/{token}/answer")
+    r = api.post(f"/call/{token}/press", json={"digit": "9"}).json()
+    assert r["done"] and awb in tms.opted_out

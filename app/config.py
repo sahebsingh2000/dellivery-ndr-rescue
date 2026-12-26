@@ -17,6 +17,8 @@ PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000")
 # Timers (minutes). One reminder after REMINDER_AFTER, then hand to the desk.
 REMINDER_AFTER_MIN = int(os.getenv("REMINDER_AFTER_MIN", "60"))
 HANDOFF_AFTER_MIN = int(os.getenv("HANDOFF_AFTER_MIN", "60"))
+# Bonus: one outbound voice call between the reminder and the hand-off to the desk.
+VOICE_ENABLED = os.getenv("VOICE_ENABLED", "true").lower() == "true"
 QUIET_START_HOUR, QUIET_END_HOUR = 21, 8              # no reminders 9 PM to 8 AM IST
 
 # Console users: "username:role:password,..." Roles: ops_head, desk.

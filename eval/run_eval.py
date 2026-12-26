@@ -102,8 +102,10 @@ def run(fail_rate: float, lost_rate: float, limit: int | None = None, verbose: b
             # Fast-forward the clock: one reminder, then hand to the desk.
             with SessionLocal() as db:
                 last = db.get(Conversation, cid).last_bot_at
+            # One reminder, then one voice call (bonus), then the desk.
             services.tick(now=last + timedelta(minutes=61), poll=False, respect_quiet=False)
             services.tick(now=last + timedelta(minutes=125), poll=False, respect_quiet=False)
+            services.tick(now=last + timedelta(minutes=190), poll=False, respect_quiet=False)
         with SessionLocal() as db:
             conv = db.get(Conversation, cid)
             predicted = conv.outcome or "open"

@@ -8,7 +8,7 @@ import random
 import secrets
 import statistics
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
@@ -123,7 +123,9 @@ def chat_messages(token: str, after: int = 0):
         conv = _conv_by_token(db, token)
         msgs = db.scalars(select(Message).where(Message.conversation_id == conv.id, Message.id > after)
                           .order_by(Message.id)).all()
-        return {"status": conv.status, "messages": [
+        st = conv.state or {}
+        ringing = st.get("calls", 0) >= 1 and not st.get("call_answered") and conv.status in ("awaiting_reply", "awaiting_confirm")
+        return {"status": conv.status, "ringing": ringing, "messages": [
             {"id": m.id, "sender": m.sender, "text": m.text,
              "at": m.created_at.astimezone(IST).strftime("%I:%M %p") if m.created_at else ""} for m in msgs]}
 
@@ -134,6 +136,77 @@ def chat_send(token: str, body: EvalMessage):
         conv = _conv_by_token(db, token)
     services.customer_message(conv.id, body.text)
     return {"ok": True}
+
+
+@app.post("/c/{token}/demo-skip")
+def chat_demo_skip(token: str):
+    """Demo chats only: fast-forward an hour of silence (reminder, then the call, then the desk)."""
+    with SessionLocal() as db:
+        conv = _conv_by_token(db, token)
+        if conv.channel != "demo":
+            raise HTTPException(404)
+        conv_id = conv.id
+    return services.demo_skip_ahead(conv_id)
+
+
+# ============================================================ outbound voice call (bonus)
+
+class KeyPress(BaseModel):
+    digit: str
+
+
+def _call_view(db, conv) -> dict:
+    from .channels import voice
+    ship = db.get(Shipment, conv.awb)
+    st = conv.state or {}
+    lang = conv.lang or "en"
+    brand = config.brand_config(ship.brand)
+    done = conv.status in ("resolved", "opted_out", "handed_off", "closed")
+    say, keys = voice.menu(lang, ship.reason_code, (ship.raw or {}).get("payment_mode", "COD") == "COD",
+                           conv.status == "awaiting_confirm", tuple(brand["allowed_actions"]))
+    return {"lang": lang, "voice": voice.VOICE_LANG.get(lang, "en-IN"), "done": done,
+            "greeting": voice.s("greeting", lang, name=(ship.customer_name or "").split(" ")[0], brand=ship.brand),
+            "menu": voice.s("bye", lang) if done else say, "keys": [] if done else keys}
+
+
+@app.get("/call/{token}", response_class=HTMLResponse)
+def call_page(request: Request, token: str):
+    with SessionLocal() as db:
+        conv = _conv_by_token(db, token)
+        ship = db.get(Shipment, conv.awb)
+        return templates.TemplateResponse(request, "call.html", {"conv": conv, "ship": ship, "v": _call_view(db, conv)})
+
+
+@app.post("/call/{token}/answer")
+def call_answer(token: str):
+    with SessionLocal() as db:
+        conv = _conv_by_token(db, token)
+        st = dict(conv.state or {})
+        if not st.get("call_answered"):
+            st["call_answered"] = True
+            conv.state = st
+            db.add(Event(awb=conv.awb, conversation_id=conv.id, kind="voice_call_answered", detail={}))
+            db.commit()
+        return _call_view(db, conv)
+
+
+@app.post("/call/{token}/press")
+def call_press(token: str, body: KeyPress):
+    """A key on the call's keypad. It goes through the engine as the customer's
+    message, so the read-back, the safety guard and the TMS write are the same."""
+    from .channels import voice
+    with SessionLocal() as db:
+        conv = _conv_by_token(db, token)
+        text = voice.key_text(body.digit[:1], conv.lang or "en", conv.status == "awaiting_confirm")
+        allowed = _call_view(db, conv)["keys"]
+        conv_id = conv.id
+    if text is None or body.digit[:1] not in allowed:
+        raise HTTPException(400, "That key does nothing here")
+    replies = services.customer_message(conv_id, text, via=f"voice keypad {body.digit[:1]}")
+    with SessionLocal() as db:
+        conv = db.get(Conversation, conv_id)
+        v = _call_view(db, conv)
+    return {"say": replies, **v}
 
 
 # ============================================================ demo: start a chat from a sample NDR
@@ -237,9 +310,37 @@ def console_conv(request: Request, conv_id: str, user: dict = Depends(require_us
         msgs = db.scalars(select(Message).where(Message.conversation_id == conv_id).order_by(Message.id)).all()
         events = db.scalars(select(Event).where(Event.awb == conv.awb).order_by(Event.id)).all()
         writes = db.scalars(select(WriteBack).where(WriteBack.awb == conv.awb).order_by(WriteBack.id)).all()
+    tms_now = _tms_now(conv) if writes or request.query_params.get("tms") else None
     return templates.TemplateResponse(request, "conversation.html", {
-        "user": user, "conv": conv, "ship": ship, "msgs": msgs, "events": events, "writes": writes,
+        "user": user, "conv": conv, "ship": ship, "msgs": msgs, "events": events, "writes": writes, "tms_now": tms_now,
         "error": request.query_params.get("error"), "public_base": config.PUBLIC_BASE_URL})
+
+
+_tms_cache: dict = {}
+
+
+def _tms_now(conv) -> dict | None:
+    """The shipment as the TMS shows it right now (cached 20 s: the page refreshes
+    every 5 s and the TMS allows 30 requests a minute per key)."""
+    key = conv.tms_key or config.TMS_API_KEY
+    if not key:
+        return None
+    hit = _tms_cache.get(conv.awb)
+    if hit and hit[0] > datetime.now(timezone.utc) - timedelta(seconds=20):
+        return hit[1]
+    try:
+        c = services.tms_client(key)
+        c.max_attempts = 2
+        s = c.get_shipment(conv.awb)
+        na = s.get("next_attempt")
+        out = {"status": s.get("status"), "payment_mode": s.get("payment_mode"), "opted_out": s.get("opted_out"),
+               "next_attempt": f'{na.get("date")} {na.get("slot")}' if isinstance(na, dict) else na,
+               "timeline": [{"event": t.get("event"), "at": t.get("at")} for t in (s.get("timeline") or [])
+                            if isinstance(t, dict)]}
+    except services.TMSError as e:
+        out = {"error": e.kind}
+    _tms_cache[conv.awb] = (datetime.now(timezone.utc), out)
+    return out
 
 
 @app.post("/console/c/{conv_id}/takeover")
@@ -274,64 +375,105 @@ def console_resolve(conv_id: str, action: str = Form(...), date: str = Form(""),
 
 @app.get("/console/metrics", response_class=HTMLResponse)
 def metrics_page(request: Request, user: dict = Depends(require_user)):
+    channel = request.query_params.get("channel") or None
     with SessionLocal() as db:
-        m = compute_metrics(db, by_brand=True)
+        m = compute_metrics(db, by_brand=True, channel=channel)
+        m["channels"] = sorted(x for x in db.scalars(select(Conversation.channel).distinct()).all() if x)
     return templates.TemplateResponse(request, "metrics.html", {"user": user, "m": m})
 
 
 @app.get("/api/metrics")
-def metrics_api(user: dict = Depends(require_user)):
+def metrics_api(request: Request, user: dict = Depends(require_user)):
     with SessionLocal() as db:
-        return compute_metrics(db, by_brand=True)
+        return compute_metrics(db, by_brand=True, channel=request.query_params.get("channel") or None)
 
 
 RESCUED = ("reattempt", "address_update", "prepaid")
 
 
-def compute_metrics(db, by_brand: bool = False) -> dict:
-    convs = db.scalars(select(Conversation).where(Conversation.channel != "eval")).all()
+def _mins(a, b):
+    if a is None or b is None:
+        return None
+    a = a if a.tzinfo else a.replace(tzinfo=timezone.utc)
+    b = b if b.tzinfo else b.replace(tzinfo=timezone.utc)
+    return (b - a).total_seconds() / 60
+
+
+def _pct(part, whole):
+    return round(100 * part / whole, 1) if whole else 0
+
+
+def _quantile(xs, q):
+    if not xs:
+        return None
+    xs = sorted(xs)
+    return round(xs[min(len(xs) - 1, int(q * len(xs)))], 1)
+
+
+def compute_metrics(db, by_brand: bool = False, channel: str | None = None) -> dict:
+    """Ritu's numbers. Every channel counts (web chats, demo chats and the graders'
+    test-hook chats) unless a channel is picked."""
+    q = select(Conversation)
+    if channel:
+        q = q.where(Conversation.channel == channel)
+    convs = db.scalars(q).all()
+    ships = {s.awb: s for s in db.scalars(select(Shipment).where(Shipment.awb.in_({c.awb for c in convs}))).all()} if convs else {}
     n = len(convs)
-    contacted = sum(1 for c in convs if c.first_contact_at)
+    contacted = [c for c in convs if c.first_contact_at]
+    first_touch = [m for m in (_mins(c.created_at, c.first_contact_at) for c in contacted) if m is not None]
+    since_attempt = [_mins(ships[c.awb].attempted_at, c.first_contact_at) for c in contacted
+                     if c.awb in ships and ships[c.awb].attempted_at]
+    within_30 = sum(1 for m in since_attempt if m is not None and 0 <= m <= 30)
     replied = sum(1 for c in convs if c.last_customer_at)
     resolved = [c for c in convs if c.status == "resolved"]
     rescued = [c for c in resolved if c.outcome in RESCUED]
-    times = sorted((c.resolved_at - c.created_at).total_seconds() / 60 for c in resolved
-                   if c.resolved_at and c.created_at)
-    cost = db.scalar(select(func.coalesce(func.sum(LLMCall.cost_inr), 0.0))) or 0.0
-    llm_calls = db.scalar(select(func.count(LLMCall.id))) or 0
-    dup_guarded = db.scalar(select(func.count(WriteBack.id)).where(WriteBack.attempts > 1)) or 0
-    pending = db.scalar(select(func.count(WriteBack.id)).where(WriteBack.status == "pending")) or 0
+    times = [m for m in (_mins(c.created_at, c.resolved_at) for c in resolved) if m is not None]
+    ids = [c.id for c in convs]
+    calls = db.scalars(select(LLMCall).where(LLMCall.conversation_id.in_(ids))).all() if ids else []
+    cost = sum(x.cost_inr or 0 for x in calls)
+    writes = db.scalars(select(WriteBack).where(WriteBack.conversation_id.in_(ids))).all() if ids else []
+    oc = Counter(c.outcome or c.status for c in convs)
     out = {
+        "channel": channel or "all",
         "conversations": n,
-        "contacted": contacted,
+        "contacted": len(contacted),
+        "contact_rate": _pct(len(contacted), n),
+        "median_minutes_to_first_message": _quantile(first_touch, 0.5),
+        "contacted_within_30_min_of_attempt": _pct(within_30, len(since_attempt)),
         "replied": replied,
-        "reply_rate": round(100 * replied / n, 1) if n else 0,
+        "reply_rate": _pct(replied, n),
         "resolved": len(resolved),
+        "resolved_rate": _pct(len(resolved), n),
         "rescued": len(rescued),
-        "rescue_rate": round(100 * len(rescued) / n, 1) if n else 0,
-        "outcomes": dict(Counter(c.outcome or c.status for c in convs)),
-        "median_minutes_to_resolve": round(statistics.median(times), 1) if times else None,
-        "llm_calls": llm_calls,
+        "rescue_rate": _pct(len(rescued), n),
+        "reattempts_booked": sum(1 for c in rescued if c.outcome == "reattempt"),
+        "rto": oc.get("rto", 0),
+        "opted_out": oc.get("opt_out", 0),
+        "handed_to_desk": sum(1 for c in convs if c.status == "handed_off"),
+        "outcomes": dict(oc.most_common()),
+        "median_minutes_to_resolve": _quantile(times, 0.5),
+        "p90_minutes_to_resolve": _quantile(times, 0.9),
+        "llm_calls": len(calls),
         "llm_cost_inr": round(cost, 4),
         "cost_per_rescue_inr": round(cost / len(rescued), 4) if rescued else None,
-        "writes_retried": dup_guarded,
-        "writes_pending": pending,
+        "writes_ok": sum(1 for w in writes if w.status == "ok"),
+        "writes_retried": sum(1 for w in writes if (w.attempts or 0) > 1),
+        "writes_pending": sum(1 for w in writes if w.status == "pending"),
         "needs_attention": sum(1 for c in convs if c.needs_attention),
     }
     if by_brand:
-        b = {}
-        for c in convs:
-            x = b.setdefault(c.brand or "?", {"conversations": 0, "rescued": 0, "rto": 0, "opt_out": 0})
-            x["conversations"] += 1
-            x["rescued"] += c.status == "resolved" and c.outcome in RESCUED
-            x["rto"] += c.outcome == "rto"
-            x["opt_out"] += c.outcome == "opt_out"
-        out["by_brand"] = b
+        for key, attr in (("by_brand", "brand"), ("by_reason", "reason_code"), ("by_language", "lang")):
+            b = {}
+            for c in convs:
+                x = b.setdefault(getattr(c, attr) or "?", {"conversations": 0, "replied": 0, "rescued": 0,
+                                                           "rto": 0, "opt_out": 0, "desk": 0})
+                x["conversations"] += 1
+                x["replied"] += bool(c.last_customer_at)
+                x["rescued"] += c.status == "resolved" and c.outcome in RESCUED
+                x["rto"] += c.outcome == "rto"
+                x["opt_out"] += c.outcome == "opt_out"
+                x["desk"] += c.status == "handed_off"
+            for x in b.values():
+                x["rescue_rate"] = _pct(x["rescued"], x["conversations"])
+            out[key] = dict(sorted(b.items(), key=lambda kv: -kv[1]["conversations"]))
     return out
-
-
-@app.exception_handler(HTTPException)
-async def redirects(request: Request, exc: HTTPException):
-    if exc.status_code == 303 and exc.headers and "Location" in exc.headers:
-        return RedirectResponse(exc.headers["Location"], status_code=303)
-    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)

@@ -27,8 +27,15 @@ Customer {{ ship.customer_name }} · {{ ship.customer_phone|mask_phone }} · {{ 
 </div>
 <div>
 <div class="card"><h4 style="margin-top:0">Shipment timeline</h4><ol class="timeline">
-{% for e in events %}<li><b>{{ e.kind.replace("_"," ") }}</b> <span class="muted">{{ e.created_at|ist }}</span>{% if e.detail %} <span class="muted">{{ e.detail }}</span>{% endif %}</li>{% endfor %}
+{% for e in events %}<li><b>{{ e.kind.replace("_"," ") }}</b> <span class="muted">{{ e.created_at|ist }}</span>{% if e.detail %}<br><span class="muted">{% for k, v in e.detail.items() if v not in (none, "", {}) %}{{ k.replace("_"," ") }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</span>{% endif %}</li>{% endfor %}
 </ol></div>
+{% if tms_now %}<div class="card"><h4 style="margin-top:0">What the TMS shows now</h4>
+{% if tms_now.error %}<p class="muted">Couldn't read the shipment just now ({{ tms_now.error }}). The outbox retries pending writes.</p>
+{% else %}<table><tr><td>Status</td><td><b>{{ tms_now.status }}</b></td></tr>
+<tr><td>Next attempt</td><td>{{ tms_now.next_attempt or "none" }}</td></tr><tr><td>Payment mode</td><td>{{ tms_now.payment_mode }}</td></tr>
+<tr><td>Opted out</td><td>{{ tms_now.opted_out }}</td></tr></table>
+{% if tms_now.timeline %}<ol class="timeline">{% for t in tms_now.timeline %}<li><b>{{ t.event }}</b> <span class="muted">{{ t.at }}</span></li>{% endfor %}</ol>{% endif %}{% endif %}</div>{% endif %}
 <div class="card"><h4 style="margin-top:0">TMS write-backs</h4><table><tr><th>Action</th><th>Status</th><th>Tries</th><th>Key</th></tr>
 {% for w in writes %}<tr><td>{{ w.action }}</td><td>{{ w.status }}</td><td>{{ w.attempts }}</td><td class="muted">{{ w.idempotency_key[:14] }}…</td></tr>{% else %}<tr><td colspan="4" class="muted">None yet</td></tr>{% endfor %}</table></div>
-</div></div>{% endblock %}
+</div></div>
+<script src="/static/live.js" data-target="main" data-every="5000"></script>{% endblock %}

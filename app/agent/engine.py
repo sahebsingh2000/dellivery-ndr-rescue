@@ -44,6 +44,8 @@ class ConvState:
     offtopic: int = 0
     unclear_confirms: int = 0
     reminders: int = 0
+    calls: int = 0                      # outbound voice calls placed (one at most)
+    call_answered: bool = False
     rejected_pincodes: list = field(default_factory=list)
     customer_msgs: int = 0
     handoff_reason: Optional[str] = None
@@ -53,7 +55,8 @@ class ConvState:
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "ConvState":
-        return cls(**(d or {}))
+        known = cls.__dataclass_fields__
+        return cls(**{k: v for k, v in (d or {}).items() if k in known})
 
 
 @dataclass

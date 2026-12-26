@@ -3,6 +3,8 @@
 <div class="kpi"><b>{{ m.conversations }}</b><span>conversations</span></div>
 <div class="kpi"><b>{{ m.reply_rate }}%</b><span>customers replied</span></div>
 <div class="kpi"><b>{{ m.rescued }} ({{ m.rescue_rate }}%)</b><span>rescued (re-attempt, address, prepaid)</span></div>
+<div class="kpi"><b>{{ m.contacted }} ({{ m.contact_rate }}%)</b><span>contacted</span></div>
+<div class="kpi"><b>{{ m.resolved }}</b><span>resolved</span></div>
 <div class="kpi"><b>{{ m.median_minutes_to_resolve if m.median_minutes_to_resolve is not none else "–" }}</b><span>median minutes to resolve</span></div>
 <div class="kpi"><b>{{ m.needs_attention }}</b><span><a href="/console?attention=1">need the desk</a></span></div>
 <div class="kpi"><b>Rs {{ m.cost_per_rescue_inr if m.cost_per_rescue_inr is not none else 0 }}</b><span>LLM cost per rescue</span></div>
@@ -22,4 +24,5 @@
 <td><span class="pill {{ c.status }}">{{ c.status }}</span></td><td>{{ c.outcome or "" }}</td>
 <td>{{ c.taken_over_by or "bot" }}</td><td class="muted">{{ c.updated_at|ist }}</td></tr>
 {% else %}<tr><td colspan="8" class="muted">No conversations yet. Start a demo chat from the home page.</td></tr>{% endfor %}
-</tbody></table></div>{% endblock %}
+</tbody></table><p class="muted">Live: this list refreshes every 10 seconds.</p></div>
+<script src="/static/live.js" data-target="main" data-every="10000"></script>{% endblock %}

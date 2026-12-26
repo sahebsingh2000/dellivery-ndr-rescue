@@ -26,6 +26,7 @@ from .agent.safety import check_outgoing, mask_pii
 from .db import (Conversation, Event, LLMCall, Message, OptOut, SessionLocal, Shipment, WriteBack,
                  utcnow)
 from .tms.client import TMSClient, TMSError, idempotency_key
+from .channels.voice import ADAPTER as VOICE
 from .tms.demo import DEMO_KEY, demo_client
 
 log = logging.getLogger("ndr")
@@ -193,15 +194,16 @@ def ingest_ndr(ndr: dict, channel: str = "web", tms_key: str | None = None,
 
 # ------------------------------------------------------------------ messages
 
-def customer_message(conv_id: str, text: str) -> list[str]:
-    """Handle one customer message. Returns the bot's replies (after any TMS write)."""
+def customer_message(conv_id: str, text: str, via: str | None = None) -> list[str]:
+    """Handle one customer message. Returns the bot's replies (after any TMS write).
+    `via` notes another channel, e.g. a key pressed on the voice call."""
     text = (text or "").strip()[:2000]
     with _lock(conv_id), SessionLocal() as db:
         conv = db.get(Conversation, conv_id)
         if conv is None:
             raise KeyError(conv_id)
         ship = db.get(Shipment, conv.awb)
-        db.add(Message(conversation_id=conv.id, sender="customer", text=text))
+        db.add(Message(conversation_id=conv.id, sender="customer", text=text, author=via))
         conv.last_customer_at = utcnow()
         if not text:
             db.commit()
@@ -442,13 +444,33 @@ def _still_bookable(payload: dict, now: datetime | None = None) -> bool:
     return is_valid(day, payload.get("slot", ""), (now or utcnow()).astimezone(IST))
 
 
-def _timers(now: datetime, stats: dict, respect_quiet: bool = True) -> None:
+def demo_skip_ahead(conv_id: str) -> dict:
+    """Demo chats only: pretend an hour passed with no reply, so the reminder,
+    the voice call and the hand-off can be seen without waiting."""
+    stats = {"reminders": 0, "handed_off": 0}
+    with SessionLocal() as db:
+        conv = db.get(Conversation, conv_id)
+        if conv is None or conv.channel != "demo":
+            raise KeyError(conv_id)
+        if conv.last_bot_at:
+            conv.last_bot_at = _as_aware(conv.last_bot_at) - timedelta(
+                minutes=max(config.REMINDER_AFTER_MIN, config.HANDOFF_AFTER_MIN) + 1)
+        if conv.last_customer_at and conv.last_bot_at and _as_aware(conv.last_customer_at) >= _as_aware(conv.last_bot_at):
+            conv.last_customer_at = _as_aware(conv.last_bot_at) - timedelta(seconds=1)
+        db.commit()
+    _timers(utcnow(), stats, respect_quiet=False, only=conv_id)
+    return stats
+
+
+def _timers(now: datetime, stats: dict, respect_quiet: bool = True, only: str | None = None) -> None:
     local_hour = now.astimezone(IST).hour
     quiet = respect_quiet and (local_hour >= config.QUIET_START_HOUR or local_hour < config.QUIET_END_HOUR)
     with SessionLocal() as db:
-        convs = db.scalars(select(Conversation).where(
-            Conversation.status.in_(("awaiting_reply", "awaiting_confirm")),
-            Conversation.taken_over_by.is_(None))).all()
+        q = select(Conversation).where(Conversation.status.in_(("awaiting_reply", "awaiting_confirm")),
+                                       Conversation.taken_over_by.is_(None))
+        if only:
+            q = q.where(Conversation.id == only)
+        convs = db.scalars(q).all()
         for conv in convs:
             st = engine.ConvState.from_dict(conv.state)
             last_bot = _as_aware(conv.last_bot_at)
@@ -463,6 +485,19 @@ def _timers(now: datetime, stats: dict, respect_quiet: bool = True) -> None:
                 _save_state(conv, res.state)
                 _event(db, conv, "reminder_sent", {})
                 stats["reminders"] += 1
+            elif (st.reminders >= 1 and st.calls == 0 and config.VOICE_ENABLED
+                  and config.brand_config(ship.brand).get("voice_call", True)
+                  and idle >= timedelta(minutes=config.HANDOFF_AFTER_MIN)):
+                # Still no reply after the reminder: one voice call before the desk
+                # takes it. Never at night: the call waits for the morning.
+                if quiet:
+                    continue
+                placed = VOICE.place(conv)
+                st.calls = 1
+                _save_state(conv, st)
+                conv.last_bot_at = now
+                _event(db, conv, "voice_call_placed", {"channel": placed.channel, "how": placed.note})
+                stats["calls"] = stats.get("calls", 0) + 1
             elif st.reminders >= 1 and idle >= timedelta(minutes=config.HANDOFF_AFTER_MIN):
                 res = engine.no_reply_handoff(st)
                 _save_state(conv, res.state)

@@ -3,7 +3,8 @@
     "allowed_actions": ["reattempt", "address_update", "prepaid", "rto", "opt_out"],
     "languages": ["en", "hi", "hinglish", "ta"],
     "desk_contact": "1800-200-1234",
-    "tone": "friendly"
+    "tone": "friendly",
+    "voice_call": true
   },
   "Wakefit": {"tone": "formal"},
   "Lenskart Lite": {"allowed_actions": ["reattempt", "address_update", "rto", "opt_out"], "tone": "formal"},

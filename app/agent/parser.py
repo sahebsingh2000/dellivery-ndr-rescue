@@ -118,7 +118,7 @@ DELIVERY_VERBS = [
     "any time", "whenever", "kabhi bhi", "भेज", "आ जाइए", "आइए", "लाइए", "चाहिए", "ठीक",
     "வாருங்கள்", "அனுப்பு", "வேண்டும்", "கொண்டு வா", "சரி",
 ]
-HUMAN = ["human", "agent", "real person", "talk to someone", "call me", "customer care",
+HUMAN = ["human", "agent", "real person", "a person", "talk to someone", "speak to someone", "call me", "customer care",
          "manager", "insaan", "kisi se baat", "call karo", "किसी से बात", "कॉल करो",
          "மனிதர்", "அழையுங்கள்"]
 

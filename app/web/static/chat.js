@@ -16,6 +16,7 @@ async function poll() {
   if (r.ok) {
     const j = await r.json();
     j.messages.forEach(m => { add(m); last = m.id; });
+    document.getElementById("callbar").hidden = !j.ringing;
   }
 }
 async function send(text) {
@@ -29,4 +30,6 @@ document.getElementById("f").addEventListener("submit", e => {
   send(i.value); i.value = "";
 });
 document.querySelectorAll(".chips button").forEach(b => b.addEventListener("click", () => send(b.dataset.t)));
+const skip = document.getElementById("skip");
+if (skip) skip.addEventListener("click", async () => { await fetch(`/c/${CHAT_TOKEN}/demo-skip`, {method: "POST"}); poll(); });
 poll(); setInterval(poll, 2000);
