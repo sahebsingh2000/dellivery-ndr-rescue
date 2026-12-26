@@ -61,9 +61,9 @@ Open http://localhost:8000. For the mock TMS, get a key with `curl -X POST local
 ## Tests and eval
 
 ```bash
-pytest -q                                   # 183 tests: parser, 95 unseen phrasings, engine edge cases, TMS client under failure, HTTP hooks, voice call, poller, webhook
+pytest -q                                   # 189 tests: parser, 95 unseen phrasings, engine edge cases, TMS client under failure, HTTP hooks, voice call, poller, webhook, lost-response read-back
 python -m eval.run_eval                     # the 300 sample conversations, 10% TMS 500s, 10% lost responses
-python -m eval.run_eval --fail-rate 0.6 --lost-rate 0.3
+python -m eval.run_eval --fail-rate 0.6 --lost-rate 0.3 --no-dedupe   # a TMS that ignores Idempotency-Key
 ```
 
 Latest eval (mock TMS, mock LLM):
@@ -73,7 +73,7 @@ Latest eval (mock TMS, mock LLM):
 | Outcome accuracy, 300 sample conversations | 300/300 |
 | End to end (outcome and the TMS writes are right) | 300/300 |
 | By language | en 94/94, hi 69/69, hinglish 88/88, ta 49/49 |
-| Double-booked re-attempts | 0, also at 60% TMS failure |
+| Double-booked shipments | 0, also at 60% TMS failure with 30% lost responses and a TMS that ignores the idempotency key |
 | LLM calls | 18 of 300 conversations (only messages the rules couldn't read) |
 | Cost per rescued shipment | about Rs 0.0003 at gpt-4o-mini-class prices |
 
