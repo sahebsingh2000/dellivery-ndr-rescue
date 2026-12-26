@@ -362,6 +362,7 @@ def _strip_preamble(part: str) -> str:
         if sep in part:
             part = part.rsplit(sep, 1)[1]
     part = re.sub(r"^((my |the )?address is (wrong|incorrect|incomplete)|wrong address|galat address)\W*\s*", "", part, flags=re.I)
+    part = re.sub(r"^(please )?(change|update|correct|set) (my |the )?(delivery )?address (to|as)\s*[:\-]?\s*", "", part, flags=re.I)
     part = re.sub(r"^(it is|it's|its|my address is|address is|the address is|new address( is)?|full address( is)?|correct address( is)?)\s*[:\-]?\s*", "", part, flags=re.I)
     # "deliver tomorrow evening to Flat 9" / "please send it to House 4"
     part = re.sub(r"^.{0,40}?\b(deliver|send|bring|ship|bhej\w*)\b.{0,30}?\bto\s+", "", part, flags=re.I)
@@ -417,6 +418,23 @@ def has_house_number(line1: str | None) -> bool:
 _STOP_BAND = re.compile(r"\b(messages?|msgs?|sms|texts?|मैसेज)\b.{0,20}\b(band|बंद)\b|\b(band|बंद)\b.{0,20}\b(messages?|msgs?|sms|मैसेज)\b")
 
 
+ADDRESS_OK = [
+    "address is correct", "address is right", "address is fine", "address is ok", "address is okay",
+    "correct address hai", "same address", "address sahi hai", "address theek hai", "address thik hai",
+    "address galat nahi", "address is not wrong", "nothing wrong with the address", "address bilkul sahi",
+    "पता सही है", "पता ठीक है", "पता बिल्कुल सही", "वही पता", "முகவரி சரி", "முகவரி சரியானது", "அதே முகவரி",
+    "address sari", "address correct", "address is complete", "address hi sahi",
+]
+
+
+ADDRESS_WRONG = [
+    "address is wrong", "address is not correct", "address is incorrect", "address is incomplete", "wrong address",
+    "change my address", "change the address", "change address", "update my address", "update address",
+    "new address", "different address", "address galat", "galat address", "address badalna", "address change",
+    "पता गलत", "गलत पता", "पता बदल", "नया पता", "தவறான முகவரி", "முகவரி தவறு", "முகவரியை மாற்ற", "புதிய முகவரி",
+]
+
+
 def parse(text: str) -> Parsed:
     t = _norm(text)
     if not t:
@@ -446,6 +464,15 @@ def parse(text: str) -> Parsed:
         return Parsed("already_received")
     if _has(t, PROMISE_ASK):
         return Parsed("promise_ask")
+    # "My address is correct, the courier didn't call": not a new address. A slot in the
+    # same message rides along. With a house number in it, it's an address after all.
+    if _has(t, ADDRESS_OK) and not re.search(r"\d{2,}", t) and not any(n + " correct" in t for n in ("not", "isn't", "nahi")):
+        r = parse(re.sub("|".join(re.escape(w) for w in ADDRESS_OK), " ", t))
+        out = Parsed("address_ok")
+        if r.intent == "reattempt":
+            out.day_offset, out.weekday, out.slot, out.date = r.day_offset, r.weekday, r.slot, r.date
+            out.asap, out.any_time = r.asap, r.any_time
+        return out
 
     # Address: a pincode-like number plus address structure, or a bare pincode.
     pincode, bad = extract_pincode(text)
@@ -453,7 +480,12 @@ def parse(text: str) -> Parsed:
     if pincode or bad:
         if _has(t, ADDRESS_HINT) or has_landmark or t.count(",") >= 2:
             line1, landmark, pincode, bad = extract_address(text)
-            return Parsed("address", line1=line1, landmark=landmark, pincode=pincode, bad_pincode=bad)
+            out = Parsed("address", line1=line1, landmark=landmark, pincode=pincode, bad_pincode=bad)
+            # "Deliver tomorrow evening to Flat 9, ...": keep the day and time too.
+            head = t.split(",")[0] if _has(t.split(",")[0], DELIVERY_VERBS) else ""
+            if head:
+                out.day_offset, out.slot = find_day(head), find_slot(head)
+            return out
         # A bare pincode, e.g. a correction: "Sorry, it is 400021".
         return Parsed("address", pincode=pincode, bad_pincode=bad)
     if (_has(t, ADDRESS_HINT) or has_landmark) and ("," in t or has_landmark) \
@@ -461,6 +493,10 @@ def parse(text: str) -> Parsed:
             and not (not re.search(r"\d", t) and (find_day(t) is not None or find_slot(t))):
         line1, landmark, _, _ = extract_address(text)
         return Parsed("address", line1=line1, landmark=landmark)
+
+    # "The address is wrong" / "change my address", with the address still to come.
+    if _has(t, ADDRESS_WRONG) and not re.search(r"\d", t) and find_day(t) is None and not find_slot(t):
+        return Parsed("address")
 
     if _has(t, RTO):
         return Parsed("rto")

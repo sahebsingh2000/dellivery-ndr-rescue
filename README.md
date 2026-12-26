@@ -61,7 +61,7 @@ Open http://localhost:8000. For the mock TMS, get a key with `curl -X POST local
 ## Tests and eval
 
 ```bash
-pytest -q                                   # 258 tests: parser, 95 unseen phrasings, 48 hidden-style chats, engine edge cases, TMS client under failure, HTTP hooks, voice call, poller, webhook, lost-response read-back
+pytest -q                                   # 288 tests: parser, 95 unseen phrasings, 48 hidden-style chats, engine edge cases, TMS client under failure, HTTP hooks, voice call, poller, webhook, lost-response read-back
 python -m eval.run_eval                     # the 300 sample conversations, 10% TMS 500s, 10% lost responses
 python -m eval.run_eval --fail-rate 0.6 --lost-rate 0.3 --no-dedupe   # a TMS that ignores Idempotency-Key
 ```
@@ -123,6 +123,7 @@ I used Claude (Anthropic) as a pair programmer for this build: it wrote most of 
 | 26 Dec | Deployed to Render; moved the TMS client to the published sandbox contract (Bearer auth, `/v1/ndr`, payment-mode and opt-out paths, the error format) and added the live self-check; widened the parser (clock times, short replies, landmarks, more STOP and yes forms) with 95 unseen-phrasing tests; built the voice call bonus, the live console, wider metrics, the capped poller and the webhook receiver | Hook start reads the shipment fresh from the TMS and respects its opt-out; a call only after a reminder and never at night |
 | 26 Dec (night) | A third pass judged like the graders: 110 new hidden-style chats in four languages found 16 misses (explicit dates, "Stop!!", typos, Roman-script Tamil, a scam question closed as abuse), all fixed and kept as tests; invented brand limits removed; the live check now covers all five writes; the app keeps itself awake | Serve a request even when it comes with an angry word; answer "is this a scam?" instead of closing |
 | 27 Dec (early) | A fourth pass: 72 fresh tricky chats written before re-reading the parser found 14 misses (relative days like "in 2 days", "between 4 and 6", Roman "ke saamne", "remove me", "send me a link", "2nd cross" read as a date), all fixed; Gemini fallback ready from one variable; the console now leads with the four brief metrics, a queue of chats waiting for a person, plain labels and last-message previews, and opens on a believable sample shift; the address read-back says when the live pincode check passed | Keep the LLM optional and cheap; make the console useful in its first ten seconds |
+| 27 Dec (night) | Saheb tested the live app and fooled the address chat with "deliver tomorrow": it rebooked the address the courier couldn't find. A sweep of every waiting step found 7 slips like it, all fixed with 23 tests (`tests/test_cross_flow.py`): the address now comes first and the day they asked for is booked right after; "my address is correct" keeps it and books a day; a day given with or before a new address is no longer dropped; "the address is wrong" asks for it; no "keep cash ready" after paying online | A rebooking that can't succeed is worse than a question |
 
 My own review and checks: _(to fill in before submitting: which modules I read line by line, what I changed, and the incognito check of the live link)_
 

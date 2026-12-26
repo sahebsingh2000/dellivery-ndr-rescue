@@ -160,6 +160,48 @@ T = {
         "hi": "माफ़ कीजिए, पिनकोड {pin} पर हम डिलीवर नहीं करते। पिनकोड एक बार जाँच लीजिए? अगर सही है तो हमारी टीम आपको कॉल करेगी।",
         "ta": "மன்னிக்கவும், பின்கோடு {pin}-க்கு நாங்கள் டெலிவரி செய்வதில்லை. பின்கோடைச் சரிபார்க்க முடியுமா? சரியென்றால் எங்கள் குழு உங்களை அழைக்கும்.",
     },
+    "done_reattempt_paid": {
+        "en": "Done. Your delivery is booked for {date}, {slot}. Thank you!",
+        "hinglish": "Ho gaya. Aapki delivery {date}, {slot} ke liye book hai. Dhanyavaad!",
+        "hi": "हो गया। आपकी डिलीवरी {date}, {slot} के लिए बुक है। धन्यवाद!",
+        "ta": "முடிந்தது. உங்கள் டெலிவரி {date}, {slot} பதிவு செய்யப்பட்டது. நன்றி!",
+    },
+    "ask_new_address": {
+        "en": "Sure. Please send the correct address with the house or flat number, a nearby landmark and the 6-digit pincode.",
+        "hinglish": "Zaroor. Sahi address bhejiye: ghar ya flat number, paas ka landmark aur 6-digit pincode.",
+        "hi": "ज़रूर। सही पता भेजिए: मकान या फ़्लैट नंबर, पास का लैंडमार्क और 6 अंकों का पिनकोड।",
+        "ta": "சரி. சரியான முகவரியை அனுப்புங்கள்: வீடு அல்லது ஃபிளாட் எண், அருகிலுள்ள அடையாளம் மற்றும் 6 இலக்க பின்கோடு.",
+    },
+    "address_first": {
+        "en": "Happy to book that, but our courier couldn't find your address, so we need it first. Please send the house or flat number, a nearby landmark and the 6-digit pincode. If the address on your order is right, just reply \"address is correct\".",
+        "hinglish": "Zaroor book karenge, par courier ko aapka address nahi mila, isliye pehle address chahiye. Ghar ya flat number, paas ka landmark aur 6-digit pincode bhejiye. Agar order wala address sahi hai, to bas \"address sahi hai\" likh dijiye.",
+        "hi": "ज़रूर बुक करेंगे, पर कूरियर को आपका पता नहीं मिला, इसलिए पहले पता चाहिए। मकान या फ़्लैट नंबर, पास का लैंडमार्क और 6 अंकों का पिनकोड भेजिए। अगर ऑर्डर वाला पता सही है, तो बस \"पता सही है\" लिख दीजिए।",
+        "ta": "கண்டிப்பாக பதிவு செய்கிறோம், ஆனால் கூரியரால் உங்கள் முகவரியைக் கண்டுபிடிக்க முடியவில்லை, அதனால் முதலில் முகவரி வேண்டும். வீடு அல்லது ஃபிளாட் எண், அருகிலுள்ள அடையாளம் மற்றும் 6 இலக்க பின்கோடு அனுப்புங்கள். ஆர்டரில் உள்ள முகவரி சரி என்றால் \"முகவரி சரி\" என்று பதில் அனுப்புங்கள்.",
+    },
+    "address_first_short": {
+        "en": "Happy to book that once your address is fixed.",
+        "hinglish": "Address theek hote hi woh book kar denge.",
+        "hi": "पता ठीक होते ही वह बुक कर देंगे।",
+        "ta": "முகவரி சரியானதும் அதைப் பதிவு செய்கிறோம்.",
+    },
+    "address_ok_thanks": {
+        "en": "Thanks for checking. We'll keep the address on your order and ask the courier to call you before coming.",
+        "hinglish": "Check karne ke liye shukriya. Order wala address hi rakhenge aur courier aane se pehle aapko call karega.",
+        "hi": "जाँचने के लिए धन्यवाद। ऑर्डर वाला पता ही रखेंगे और कूरियर आने से पहले आपको फ़ोन करेगा।",
+        "ta": "சரிபார்த்ததற்கு நன்றி. ஆர்டரில் உள்ள முகவரியையே வைத்திருப்போம், கூரியர் வருவதற்கு முன் உங்களை அழைப்பார்.",
+    },
+    "address_ok_ask_slot": {
+        "en": "Thanks for checking. We'll keep the address on your order and ask the courier to call you before coming. Which day (today up to {last_day}, not Sunday) and time suit you: morning, afternoon or evening?",
+        "hinglish": "Check karne ke liye shukriya. Order wala address hi rakhenge aur courier aane se pehle call karega. Kaunsa din ({last_day} tak, Sunday nahi) aur time theek rahega: subah, dopahar ya shaam?",
+        "hi": "जाँचने के लिए धन्यवाद। ऑर्डर वाला पता ही रखेंगे और कूरियर आने से पहले फ़ोन करेगा। कौन सा दिन ({last_day} तक, रविवार नहीं) और समय ठीक रहेगा: सुबह, दोपहर या शाम?",
+        "ta": "சரிபார்த்ததற்கு நன்றி. ஆர்டரில் உள்ள முகவரியையே வைத்திருப்போம், கூரியர் வருவதற்கு முன் அழைப்பார். எந்த நாள் ({last_day} வரை, ஞாயிறு தவிர), எந்த நேரம் வசதி: காலை, மதியம் அல்லது மாலை?",
+    },
+    "done_address_then_slot": {
+        "en": "Done, your address is updated.",
+        "hinglish": "Ho gaya, aapka address update ho gaya.",
+        "hi": "हो गया, आपका पता अपडेट हो गया।",
+        "ta": "முடிந்தது, உங்கள் முகவரி புதுப்பிக்கப்பட்டது.",
+    },
     "pincode_serviceable": {
         "en": "Good news, we deliver to {pin}.",
         "hinglish": "Achhi baat, {pin} mein hum deliver karte hain.",

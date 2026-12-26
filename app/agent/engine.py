@@ -21,6 +21,7 @@ Statuses:
     closed            closed politely (abuse); no write-back
     opted_out         customer said STOP; nothing is ever sent again
 """
+import re
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Callable, Optional
@@ -49,6 +50,8 @@ class ConvState:
     rejected_pincodes: list = field(default_factory=list)
     customer_msgs: int = 0
     handoff_reason: Optional[str] = None
+    address_ok: bool = False            # ADDRESS_ISSUE: customer says the address on file is right
+    wanted_slot: Optional[dict] = None  # ADDRESS_ISSUE: a day/slot asked for before the address was fixed
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -216,6 +219,8 @@ def _propose_address(st: ConvState, ndr: dict, ctx: Ctx, p: Parsed) -> list:
         d["pincode"] = p.pincode
         d["pincode_serviceable"] = ok is True
     if not d.get("line1"):
+        if ndr.get("reason_code") != "ADDRESS_ISSUE":
+            return [t("ask_new_address", st.lang)]
         return [t("intro_ADDRESS_ISSUE", st.lang, name=_first_name(ndr), brand=ndr.get("brand", ""), item=_item(ndr))]
     if not has_house_number(d.get("line1")):
         return [t("ask_house_number", st.lang)]
@@ -276,6 +281,12 @@ def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
         st.status, st.pending = "closed", None
         return Result(st, [t("abuse_close", st.lang, desk=ctx.desk_contact)], events=events)
 
+    if st.status == "resolved" and p.intent == "reattempt" and st.outcome in ("prepaid", "address_update") \
+            and _allowed("reattempt", ctx):
+        # A day for the delivery after paying online or fixing the address doesn't undo anything.
+        st.status, st.address_ok = "awaiting_reply", True
+        st.draft = {"kind": "reattempt"}
+        return Result(st, _handle_request(st, p, ndr, ctx), events=events)
     if st.status in ("resolved", "write_pending"):
         if p.intent in ("reattempt", "address", "prepaid", "rto", "no"):
             # Changing a booked outcome risks a double write: a person decides.
@@ -332,9 +343,51 @@ def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
     return Result(st, replies, events=events)
 
 
+def _carry(w: dict, p: Optional[Parsed]) -> Parsed:
+    """A reattempt request from a day/time saved earlier, with anything newer on top."""
+    def pick(k):
+        v = getattr(p, k, None) if p is not None else None
+        return v if v not in (None, False) else w.get(k)
+    d = pick("date")
+    return Parsed("reattempt", day_offset=pick("day_offset"), weekday=pick("weekday"), slot=pick("slot"),
+                  date=tuple(d) if d else None, asap=bool(pick("asap")), any_time=bool(pick("any_time")))
+
+
 def _handle_request(st: ConvState, p: Parsed, ndr: dict, ctx: Ctx) -> list:
     reason = ndr.get("reason_code")
     amount = ndr.get("cod_amount", "")
+
+    if p.intent == "address_ok":
+        st.address_ok = True
+        if reason != "ADDRESS_ISSUE":
+            p = Parsed("want_delivery") if p.day_offset is None and p.weekday is None and not p.slot and not p.date \
+                else Parsed("reattempt", day_offset=p.day_offset, weekday=p.weekday, slot=p.slot, date=p.date)
+        else:
+            # Keep any day or time they gave, and ask only for what's missing.
+            if p.day_offset is not None or p.weekday is not None or p.slot or p.date or st.wanted_slot:
+                carry = _carry(st.wanted_slot or {}, p)
+                st.draft, st.wanted_slot = {"kind": "reattempt"}, None
+                return [t("address_ok_thanks", st.lang)] + _handle_request(st, carry, ndr, ctx)
+            st.draft = {"kind": "reattempt"}
+            return [t("address_ok_ask_slot", st.lang, last_day=_last_day(ctx.now, st.lang))]
+
+    if p.intent == "reattempt" and reason == "ADDRESS_ISSUE" and not st.address_ok:
+        # The courier couldn't find the address. Booking the same address again would fail
+        # the same way, so the address comes first; the day and time they asked for wait.
+        w = dict(st.wanted_slot or {})
+        for k, v in (("day_offset", p.day_offset), ("weekday", p.weekday), ("slot", p.slot), ("date", p.date),
+                     ("asap", p.asap or None), ("any_time", p.any_time or None)):
+            if v is not None:
+                w[k] = v
+        st.wanted_slot = w or None
+        if st.draft.get("kind") != "address":
+            st.draft = {"kind": "address"}
+        nxt = _propose_address(st, ndr, ctx, Parsed("address")) if st.draft.get("line1") else \
+            [t("address_first", st.lang)]
+        if st.draft.get("line1") and nxt:
+            first = re.sub(r"^(Thanks|Shukriya|धन्यवाद|நன்றி)[.!।]\s*", "", nxt[0])
+            nxt = [t("address_first_short", st.lang) + " " + first] + nxt[1:]
+        return nxt
 
     if p.intent == "reattempt":
         if not _allowed("reattempt", ctx):
@@ -367,6 +420,11 @@ def _handle_request(st: ConvState, p: Parsed, ndr: dict, ctx: Ctx) -> list:
         if not _allowed("address_update", ctx):
             return _handoff(st, "action_not_allowed_for_brand")
         st.label = "address_update"
+        if p.day_offset is not None or p.slot:
+            st.wanted_slot = {k: v for k, v in (("day_offset", p.day_offset), ("slot", p.slot)) if v is not None}
+        elif st.draft.get("kind") == "reattempt" and (st.draft.get("day_offset") is not None or st.draft.get("slot")):
+            # "Tomorrow evening" and then a new address: they want both, so the day waits for the address.
+            st.wanted_slot = {k: st.draft.get(k) for k in ("day_offset", "slot", "any_time") if st.draft.get(k) is not None}
         if st.draft.get("kind") != "address":
             st.draft = {"kind": "address"}
         return _propose_address(st, ndr, ctx, p)
@@ -427,13 +485,25 @@ def after_write(state: ConvState, write: dict, outcome: str, ndr: dict, ctx: Ctx
     action = write["action"]
     if action == "opt_out":
         return Result(st, [], events=[("opt_out_written", {"outcome": outcome})])
+    if outcome == "ok" and action == "address_update" and st.wanted_slot:
+        # They asked for a day and time before the address was fixed: book it now, after a read-back.
+        st.outcome, st.pending, st.status, st.address_ok = action, None, "awaiting_reply", True
+        carry, st.wanted_slot = _carry(st.wanted_slot, None), None
+        st.draft = {"kind": "reattempt"}
+        return Result(st, [t("done_address_then_slot", st.lang)] + _handle_request(st, carry, ndr, ctx),
+                      events=[("write_confirmed", write)])
     if outcome == "ok":
-        st.status, st.outcome, st.pending = "resolved", action, None
+        # A day booked after fixing the address or paying online: the first fix stays the outcome.
+        keep = action == "reattempt" and st.outcome in ("address_update", "prepaid")
+        st.status, st.outcome, st.pending = "resolved", (st.outcome if keep else action), None
         kw = {"amount": ndr.get("cod_amount", "")}
+        key = DONE_KEY[action]
         if action == "reattempt":
             d = date.fromisoformat(write["date"])
             kw.update(date=fmt_date(d, st.lang), slot=fmt_slot(write["slot"], st.lang))
-        return Result(st, [t(DONE_KEY[action], st.lang, **kw)], events=[("write_confirmed", write)])
+            if st.outcome == "prepaid" or str(ndr.get("payment_mode", "COD")).upper() != "COD":
+                key = "done_reattempt_paid"            # nothing to keep ready: it's paid online
+        return Result(st, [t(key, st.lang, **kw)], events=[("write_confirmed", write)])
     if outcome == "rejected_pincode":
         st.status, st.pending = "awaiting_reply", None
         st.rejected_pincodes.append(write.get("pincode"))
