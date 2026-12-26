@@ -13,7 +13,7 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: TMS_BASE_URL
-        value: https://d2fx6o52qv8n2b.cloudfront.net
+        value: https://em6eedf3kv.ap-south-1.awsapprunner.com
       - key: TMS_API_KEY
         sync: false
       - key: LLM_PROVIDER

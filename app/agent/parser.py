@@ -18,7 +18,10 @@ STOP_EXACT = {"stop", "stop.", "stop!", "unsubscribe", "रोकें", "र�
 STOP_PHRASES = [
     "unsubscribe", "opt out", "opt-out", "stop messaging", "stop sending", "stop texting",
     "don't message", "dont message", "do not message", "stop bhejna", "message mat",
-    "msg mat", "bhejna band", "मैसेज मत", "संदेश मत", "मैसेज बंद", "செய்தி அனுப்ப வேண்டாம்",
+    "msg mat", "bhejna band", "messages band", "message band", "msg band", "sms band",
+    "no more messages", "no more texts", "stop these", "don't text", "dont text", "remove my number",
+    "message mat bhejo", "msg mat bhejo",
+    "मैसेज मत", "संदेश मत", "मैसेज बंद", "செய்தி அனுப்ப வேண்டாம்",
     "மெசேஜ் அனுப்ப வேண்டாம்",
 ]
 
@@ -26,7 +29,9 @@ ABUSE = [
     "idiot", "stupid", "useless", "worst company", "go to hell", "shut up", "bloody",
     "nonsense", "fraud", "bastard", "damn", "f***", "fuck", "pagal", "bekaar", "bekar",
     "dimaag mat khao", "dimag mat khao", "chup", "bakwas", "kamine", "baar baar message",
-    "बेकार", "पागल", "परेशान मत", "बकवास", "दिमाग मत", "பயனற்ற", "தொல்லை", "முட்டாள்",
+    "chutiya", "chutiye", "harami", "haramkhor", "kamina", "gandu", "bhenchod", "madarchod",
+    "bsdk", "saala", "saale", "ullu ke", "kutte", "scam", "scammer", "rubbish", "pathetic",
+    "बेकार", "पागल", "हरामी", "कमीने", "बेवकूफ", "परेशान मत", "बकवास", "दिमाग मत", "பயனற்ற", "தொல்லை", "முட்டாள்",
 ]
 
 PROMISE_ASK = [
@@ -38,17 +43,23 @@ PROMISE_ASK = [
 RTO = [
     "never ordered", "not ordered", "didn't order", "did not order", "dont want", "don't want",
     "do not want", "no longer want", "cancel", "return it", "send it back", "take it back",
-    "not interested", "order hi nahi", "order nahi kiya", "nahi chahiye", "nahin chahiye",
+    "not interested", "didn't place", "did not place", "never placed", "not my order",
+    "don't need it", "dont need it", "do not need it", "no longer need", "don't need this",
+    "dont need this", "not needed", "wrong order", "ordered by mistake", "by mistake",
+    "galti se", "zarurat nahi", "zaroorat nahi", "jarurat nahi", "mat bhejo ye", "order hi nahi", "order nahi kiya", "nahi chahiye", "nahin chahiye",
     "wapas le jao", "wapas bhej", "nahi lena", "नहीं चाहिए", "ऑर्डर नहीं किया", "वापस ले",
-    "रद्द", "कैंसल", "नहीं लेना", "ஆர்டர் செய்யவில்லை", "ரத்து", "வேண்டாம்", "திருப்பி அனுப்",
+    "रद्द", "कैंसल", "नहीं लेना", "ज़रूरत नहीं", "जरूरत नहीं", "गलती से", "ஆர்டர் செய்யவில்லை", "ரத்து", "வேண்டாம்", "திருப்பி அனுப்",
 ]
 
 PREPAID = [
     "pay online", "online pay", "online payment", "pay by upi", "upi", "payment link",
     "pay link", "card se", "pay now", "prepaid", "gpay", "google pay", "phonepe", "paytm",
+    "online", "pay by card", "card payment", "net banking", "netbanking", "pay digitally",
     "ऑनलाइन", "यूपीआई", "பேமெண்ட் லிங்க்", "ஆன்லைன", "யுபிஐ",
 ]
-NO_CASH = ["no cash", "did not have cash", "didn't have cash", "cash nahi", "paise nahi",
+NO_CASH = ["no cash", "did not have cash", "didn't have cash", "don't have cash", "dont have cash",
+           "do not have cash", "not have cash", "cash not ready", "no money", "short of cash",
+           "cash nahi", "paise nahi", "paisa nahi", "cash ready nahi",
            "नकद नहीं", "पैसे नहीं", "பணம் இல்லை"]
 
 ADDRESS_HINT = [
@@ -60,7 +71,10 @@ LANDMARK_MARKERS_AFTER = [" ke paas", " ke pass", " के पास", " के 
 PIN_WORDS = re.compile(r"(\bpincode\b|\bpin code\b|\bpin\b|पिनकोड|पिन|பின்கோடு)\s*[:\-]?\s*", re.I)
 
 YES = [
-    "yes", "yeah", "yep", "yup", "correct", "right", "confirm", "ok", "okay", "sure", "done",
+    "yes", "yeah", "yep", "yup", "yea", "ya", "correct", "that's right", "thats right", "right",
+    "confirm", "ok", "okay", "okk", "kk", "k", "sure", "done", "perfect", "great", "fine",
+    "go ahead", "please do", "book it", "sounds good", "absolutely", "alright", "all right",
+    "theek hai", "ha", "hanji", "hn",
     "haan", "han", "ha ji", "haanji", "ji", "sahi", "theek", "thik", "bilkul", "👍", "✅",
     "हाँ", "हां", "जी", "सही", "ठीक", "ஆம்", "சரி", "ஆமாம்", "சரியே",
 ]
@@ -71,7 +85,8 @@ NO = [
 
 DAY_WORDS = [  # longest first so "day after tomorrow" beats "tomorrow"
     ("day after tomorrow", 2), ("நாளை மறுநாள்", 2),
-    ("parso", 2), ("parson", 2), ("परसों", 2),
+    ("day after tmrw", 2), ("day after tmr", 2), ("overmorrow", 2),
+    ("parso", 2), ("parson", 2), ("parsoo", 2), ("परसों", 2), ("நாளைமறுநாள்", 2),
     ("tomorrow", 1), ("tmrw", 1), ("tmr", 1), ("kal", 1), ("कल", 1), ("நாளை", 1),
     ("today", 0), ("tonight", 0), ("aaj", 0), ("आज", 0), ("இன்று", 0), ("இன்னைக்கு", 0),
 ]
@@ -87,7 +102,7 @@ WEEKDAYS = [
 NEXT_WEEK = ["next week", "agle hafte", "अगले हफ्ते", "அடுத்த வாரம்"]
 SLOT_WORDS = [
     ("morning", "morning"), ("subah", "morning"), ("subha", "morning"), ("सुबह", "morning"),
-    ("காலை", "morning"), (" am", "morning"),
+    ("காலை", "morning"),
     ("afternoon", "afternoon"), ("noon", "afternoon"), ("lunch", "afternoon"),
     ("dopahar", "afternoon"), ("dopehar", "afternoon"), ("दोपहर", "afternoon"),
     ("மதியம்", "afternoon"),
@@ -98,7 +113,9 @@ NIGHT = ["night", "raat", "रात", "இரவு"]
 DELIVERY_VERBS = [
     "deliver", "come", "send", "bring", "drop", "works", "fine", "ok", "available", "want it",
     "reattempt", "re-attempt", "try again", "bhej", "aa jao", "aana", "le aao", "de do",
-    "theek", "chahiye", "chalega", "भेज", "आ जाइए", "आइए", "लाइए", "चाहिए", "ठीक",
+    "theek", "chahiye", "chalega", "bhejo", "bhejna", "bhejiye", "bhejdo", "bhej do", "bhej dena",
+    "de jao", "dena", "aa jana", "aana", "aaiye", "aayiye", "lao", "laao", "dedo", "anytime",
+    "any time", "whenever", "kabhi bhi", "भेज", "आ जाइए", "आइए", "लाइए", "चाहिए", "ठीक",
     "வாருங்கள்", "அனுப்பு", "வேண்டும்", "கொண்டு வா", "சரி",
 ]
 HUMAN = ["human", "agent", "real person", "talk to someone", "call me", "customer care",
@@ -188,25 +205,56 @@ def find_weekday(t: str):
     return None
 
 
+def _hour_slot(h: int):
+    if 9 <= h < 13:
+        return "morning"
+    if 13 <= h < 17:
+        return "afternoon"
+    if 17 <= h < 21:
+        return "evening"
+    return None
+
+
+_TIME = re.compile(r"(?<![\d:])(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.|baje|bje|o'?clock|मणि|बजे)?(?![\d%])")
+
+
+def find_time_slot(t: str):
+    """Clock times: "10 am", "after 5", "4 baje ke baad", "6:30pm".
+    A bare 1 to 8 is read as afternoon or evening (nobody wants a parcel at 5 AM);
+    if there are several times, the one after "after"/"baad" or the last one wins."""
+    found = []
+    for m in _TIME.finditer(t):
+        h, mer = int(m.group(1)), (m.group(3) or "").replace(".", "")
+        before = t[max(0, m.start() - 8):m.start()]
+        after = t[m.end():m.end() + 10]
+        cue = bool(mer) or bool(re.search(r"(after|before|by|around|at|till|until|se|tak)\s*$", before)) \
+            or "baad" in after or "ke baad" in after or "pehle" in after
+        if not cue or h > 12 or h == 0:
+            continue
+        if mer == "am":
+            hh = h % 12
+        elif mer == "pm":
+            hh = h % 12 + 12
+        else:
+            hh = h + 12 if 1 <= h <= 8 else h
+        if re.search(r"(till|until|tak|before)\s*$", before) or "pehle" in after or "tak" in after[:5]:
+            continue      # "busy till 6" says when not to come
+        pref = bool(re.search(r"after\s*$", before)) or "baad" in after
+        found.append((pref, hh))
+    if not found:
+        return None
+    pick = [h for p, h in found if p] or [h for _, h in found]
+    return _hour_slot(pick[-1])
+
+
 def find_slot(t: str):
-    padded = " " + t + " "
     for word, slot in SLOT_WORDS:
         if word.isascii() and word.strip().isalpha():
-            if re.search(r"(?<![a-z])" + re.escape(word.strip()) + r"(?![a-z])", t):
+            if re.search(r"(?<![a-z])" + re.escape(word.strip()) + r"s?(?![a-z])", t):
                 return slot
-        elif word in padded:
+        elif word in " " + t + " ":
             return slot
-    # times like "10 am", "4 pm", "6pm"
-    m = re.search(r"(\d{1,2})\s*(am|pm)", t)
-    if m:
-        h = int(m.group(1)) % 12 + (12 if m.group(2) == "pm" else 0)
-        if 9 <= h < 13:
-            return "morning"
-        if 13 <= h < 17:
-            return "afternoon"
-        if 17 <= h < 21:
-            return "evening"
-    return None
+    return find_time_slot(t)
 
 
 # ---------------------------------------------------------------- address
@@ -271,12 +319,15 @@ def has_house_number(line1: str | None) -> bool:
 
 # ---------------------------------------------------------------- main entry
 
+_STOP_BAND = re.compile(r"\b(messages?|msgs?|sms|texts?|मैसेज)\b.{0,20}\b(band|बंद)\b|\b(band|बंद)\b.{0,20}\b(messages?|msgs?|sms|मैसेज)\b")
+
+
 def parse(text: str) -> Parsed:
     t = _norm(text)
     if not t:
         return Parsed("unknown")
 
-    if t in STOP_EXACT or _has(t, STOP_PHRASES):
+    if t in STOP_EXACT or _has(t, STOP_PHRASES) or _STOP_BAND.search(t):
         return Parsed("opt_out")
     if _has(t, ABUSE):
         return Parsed("abuse")
@@ -318,7 +369,7 @@ def parse(text: str) -> Parsed:
     # Confirmations. "no" is checked first so "nahi, galat hai" is a no.
     if _has(t, NO) and not _has(t, ["no problem", "koi baat nahi"]):
         return Parsed("no")
-    if _has(t, YES):
+    if _has(re.sub(r"right (now|away)|all right now", " ", t), YES):
         return Parsed("yes")
     if wants:
         return Parsed("want_delivery")
