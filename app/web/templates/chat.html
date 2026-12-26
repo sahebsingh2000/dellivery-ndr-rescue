@@ -4,7 +4,8 @@
 <div class="chathead"><b>Dellivery</b><small>about your {{ ship.brand }} order · {{ ship.awb }}</small></div>
 <a id="callbar" class="callbar" href="/call/{{ conv.token }}" hidden>📞 Dellivery is calling you. Tap to answer</a>
 <div id="msgs"></div>
-<div class="chips"><button data-t="Tomorrow morning">Tomorrow morning</button><button data-t="Kal shaam ko bhej do">Kal shaam ko bhej do</button><button data-t="नकद नहीं था, ऑनलाइन भुगतान कर सकता हूँ?">ऑनलाइन भुगतान</button><button data-t="ஆம், சரி">ஆம், சரி</button><button data-t="STOP">STOP</button></div>
+{% if ship.reason_code == "ADDRESS_ISSUE" %}<div class="chips"><button data-t="Flat 12B, Sunrise Apartments, near Big Bazaar, 400013">Send an address</button><button data-t="My address is correct, the courier didn't call">Address is correct</button><button data-t="पता सही है, कल शाम को भेज दो">पता सही है</button><button data-t="ஆம், சரி">ஆம், சரி</button><button data-t="STOP">STOP</button></div>
+{% else %}<div class="chips"><button data-t="Tomorrow morning">Tomorrow morning</button><button data-t="Kal shaam ko bhej do">Kal shaam ko bhej do</button><button data-t="नकद नहीं था, ऑनलाइन भुगतान कर सकता हूँ?">ऑनलाइन भुगतान</button><button data-t="ஆம், சரி">ஆம், சரி</button><button data-t="STOP">STOP</button></div>{% endif %}
 {% if conv.channel == "demo" %}<div class="chips"><button type="button" id="skip" class="skip">Demo: pretend I didn't reply for an hour</button></div>{% endif %}
 <form class="composer" id="f"><input id="t" autocomplete="off" placeholder="Type a message"><button>Send</button></form>
 </div>

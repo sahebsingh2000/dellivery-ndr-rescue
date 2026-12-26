@@ -11,12 +11,22 @@ function add(m) {
   box.appendChild(d);
   box.scrollTop = box.scrollHeight;
 }
+let busy = false, again = false;
 async function poll() {
-  const r = await fetch(`/c/${CHAT_TOKEN}/messages?after=${last}`);
-  if (r.ok) {
-    const j = await r.json();
-    j.messages.forEach(m => { add(m); last = m.id; });
-    document.getElementById("callbar").hidden = !j.ringing;
+  // One poll at a time: the timer and a send could otherwise both fetch the same
+  // new messages and show them twice.
+  if (busy) { again = true; return; }
+  busy = true;
+  try {
+    const r = await fetch(`/c/${CHAT_TOKEN}/messages?after=${last}`);
+    if (r.ok) {
+      const j = await r.json();
+      j.messages.forEach(m => { if (m.id > last) { add(m); last = m.id; } });
+      document.getElementById("callbar").hidden = !j.ringing;
+    }
+  } finally {
+    busy = false;
+    if (again) { again = false; poll(); }
   }
 }
 async function send(text) {

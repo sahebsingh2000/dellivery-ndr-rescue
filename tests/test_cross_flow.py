@@ -98,3 +98,31 @@ def test_a_changed_booking_still_goes_to_a_person():
 def test_return_still_works_from_the_address_first_question():
     st, out, writes = chat(["deliver tomorrow", "forget it, return it", "yes"], reason="ADDRESS_ISSUE")
     assert [w["action"] for w in writes] == ["rto"], out
+
+
+def test_anger_after_a_booking_then_a_new_day_goes_to_a_person():
+    st, out, writes = chat(["any time tomorrow", "ok", "useless courier", "day after tomorrow", "haan"],
+                           reason="COD_NOT_READY")
+    assert [w["action"] for w in writes] == ["reattempt"], out
+    assert st.status == "handed_off" and st.outcome == "reattempt"
+
+
+def test_asap_after_a_time_of_day_picks_the_first_open_day():
+    st, out, writes = chat(["morning", "asap", "yes"], reason="FUTURE_DELIVERY_REQUESTED")
+    assert [(w["date"], w["slot"]) for w in writes] == [("2026-12-22", "morning")], out   # Monday 11 AM: morning gone
+
+
+def test_paying_online_twice_writes_once():
+    st, out, writes = chat(["pay online", "yes", "actually make it morning", "pay online", "yes"], reason="COD_NOT_READY")
+    assert [w["action"] for w in writes].count("prepaid") == 1, out
+
+
+def test_a_second_new_address_goes_to_a_person():
+    st, out, writes = chat(["Flat 4, Rose Villa, near SBI ATM, 400013", "yes",
+                            "change address to House 7, MG Road, near Metro, 110016"], reason="ADDRESS_ISSUE")
+    assert [w["action"] for w in writes] == ["address_update"] and st.status == "handed_off", out
+
+
+def test_same_question_three_times_goes_to_a_person():
+    st, out, writes = chat(["morning", "tomorrow evening", "day after tomorrow"], reason="ADDRESS_ISSUE")
+    assert writes == [] and st.status == "handed_off" and st.handoff_reason == "going_in_circles", out

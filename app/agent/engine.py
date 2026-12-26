@@ -52,6 +52,9 @@ class ConvState:
     handoff_reason: Optional[str] = None
     address_ok: bool = False            # ADDRESS_ISSUE: customer says the address on file is right
     wanted_slot: Optional[dict] = None  # ADDRESS_ISSUE: a day/slot asked for before the address was fixed
+    done: list = field(default_factory=list)  # actions the TMS has confirmed in this chat
+    last_reply: str = ""                # to notice the same question going round in circles
+    repeats: int = 0
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -276,8 +279,11 @@ def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
         return Result(st, [], events=events)
 
     if p.intent == "abuse":
-        if st.status not in ("resolved", "write_pending"):
-            st.outcome = "close_politely"
+        if st.status in ("resolved", "write_pending"):
+            # Something is already booked: close the chat politely but keep the booking's
+            # status, so a later "make it Thursday" goes to a person, never a second write.
+            return Result(st, [t("abuse_close", st.lang, desk=ctx.desk_contact)], events=events)
+        st.outcome = "close_politely"
         st.status, st.pending = "closed", None
         return Result(st, [t("abuse_close", st.lang, desk=ctx.desk_contact)], events=events)
 
@@ -340,6 +346,17 @@ def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
     replies = _handle_request(st, p, ndr, ctx)
     if p.extras.get("frustrated") and replies:
         replies = [t("sorry_prefix", st.lang) + " " + replies[0]] + replies[1:]
+    # The same question three times running, to three different answers, means we aren't
+    # getting through: a person takes it rather than asking a fourth time.
+    if replies and st.status not in ("handed_off", "closed"):
+        if replies[-1] == st.last_reply:
+            st.repeats += 1
+        else:
+            st.repeats = 0
+        st.last_reply = replies[-1]
+        if st.repeats >= 2:
+            st.repeats = 0
+            return Result(st, _handoff(st, "going_in_circles"), events=events)
     return Result(st, replies, events=events)
 
 
@@ -356,6 +373,13 @@ def _carry(w: dict, p: Optional[Parsed]) -> Parsed:
 def _handle_request(st: ConvState, p: Parsed, ndr: dict, ctx: Ctx) -> list:
     reason = ndr.get("reason_code")
     amount = ndr.get("cod_amount", "")
+
+    # Never write the same kind of change twice in one chat: a second one is a change of plan.
+    act = {"reattempt": "reattempt", "address": "address_update", "prepaid": "prepaid", "rto": "rto"}.get(p.intent)
+    if act and act in st.done:
+        if act == "prepaid":
+            return [t("already_done", st.lang, desk=ctx.desk_contact)]
+        return _handoff(st, "change_after_write")
 
     if p.intent == "address_ok":
         st.address_ok = True
@@ -405,6 +429,13 @@ def _handle_request(st: ConvState, p: Parsed, ndr: dict, ctx: Ctx) -> list:
             st.draft["day_offset"] = _offset_for_date(p.date, ctx.now)
         if p.any_time:
             st.draft["any_time"] = True
+        if p.asap and st.draft.get("day_offset") is None and st.draft.get("slot"):
+            # "As soon as possible" after a time of day: the first day that time is open.
+            today = ctx.now.astimezone(dates.IST).date()
+            for off in range(0, dates.MAX_DAYS_AHEAD + 1):
+                if dates.is_valid(today + timedelta(days=off), st.draft["slot"], ctx.now):
+                    st.draft["day_offset"] = off
+                    break
         if p.asap and st.draft.get("day_offset") is None and not st.draft.get("slot"):
             first = dates.next_valid(ctx.now)
             if first:
@@ -485,6 +516,8 @@ def after_write(state: ConvState, write: dict, outcome: str, ndr: dict, ctx: Ctx
     action = write["action"]
     if action == "opt_out":
         return Result(st, [], events=[("opt_out_written", {"outcome": outcome})])
+    if outcome == "ok" and action not in st.done:
+        st.done = st.done + [action]
     if outcome == "ok" and action == "address_update" and st.wanted_slot:
         # They asked for a day and time before the address was fixed: book it now, after a read-back.
         st.outcome, st.pending, st.status, st.address_ok = action, None, "awaiting_reply", True

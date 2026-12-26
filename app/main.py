@@ -89,7 +89,7 @@ LABELS = {
     "reattempt": "Re-attempt booked", "address_update": "Address fixed", "prepaid": "Switched to prepaid",
     "rto": "Return (RTO)", "opt_out": "STOP", "no_reply": "No reply", "close_politely": "Closed (abuse)",
     "redirect": "Off-topic", "no_promise": "Asked for a discount", "handoff": "Sent to desk",
-    "no_reply_h": "no reply after reminder and call", "could_not_understand": "couldn't understand",
+    "no_reply_h": "no reply after reminder and call", "could_not_understand": "couldn't understand", "going_in_circles": "same question 3 times",
     "customer_asked_for_human": "asked for a person", "change_after_write": "wants to change a booking",
     "unclear_confirmation": "unclear yes/no", "no_valid_slot": "no slot in range", "tms_rejected_write": "TMS refused the write",
     "write_expired": "TMS down past the slot", "says_already_received": "says already received",
