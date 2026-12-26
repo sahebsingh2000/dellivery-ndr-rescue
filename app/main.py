@@ -2,6 +2,7 @@
 
 Run locally:  uvicorn app.main:app --reload
 """
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 import random
@@ -30,7 +31,27 @@ BASE = Path(__file__).parent
 @asynccontextmanager
 async def lifespan(_app):
     init_db()
+    task = None
+    if config.BACKGROUND_TICK_SECONDS > 0:
+        task = asyncio.create_task(_background_tick(config.BACKGROUND_TICK_SECONDS))
     yield
+    if task:
+        task.cancel()
+
+
+async def _background_tick(every: int):
+    """Runs the cron tick inside the app while it is awake (one worker), so
+    reminders, the voice call, hand-offs, outbox retries and polling don't
+    depend on an outside pinger. /api/cron/tick still works for one."""
+    log = logging.getLogger("tick")
+    while True:
+        await asyncio.sleep(every)
+        try:
+            stats = await asyncio.to_thread(services.tick)
+            if any(v for v in stats.values()):
+                log.info("tick %s", stats)
+        except Exception:  # noqa: BLE001 - keep ticking
+            log.exception("tick failed")
 
 
 app = FastAPI(title="Dellivery NDR Rescue", lifespan=lifespan)
@@ -80,6 +101,25 @@ def eval_message(conversation_id: str, body: EvalMessage):
     except KeyError:
         raise HTTPException(404, "conversation not found")
     return {"messages": [{"text": t} for t in sent]}
+
+
+# ============================================================ TMS webhook (ndr.created)
+
+@app.post("/api/webhooks/tms/{token}")
+async def tms_webhook(token: str, request: Request):
+    """Register with POST /v1/webhooks {"url": "<PUBLIC_BASE_URL>/api/webhooks/tms/<CRON_TOKEN>"}.
+    Karan says the webhook drops events, so it only speeds things up; the poller is the source of truth."""
+    if not config.CRON_TOKEN or token != config.CRON_TOKEN:
+        raise HTTPException(403, "bad token")
+    try:
+        payload = await request.json()
+    except Exception:  # noqa: BLE001
+        raise HTTPException(400, "JSON body expected")
+    try:
+        started = services.webhook_ndr(payload if isinstance(payload, dict) else {})
+    except services.TMSError as e:
+        raise HTTPException(502, f"TMS error: {e.kind}")
+    return {"ok": True, "started": started}
 
 
 # ============================================================ cron

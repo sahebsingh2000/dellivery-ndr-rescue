@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from . import config
 from .agent import engine
@@ -382,25 +382,84 @@ def tick(now: datetime | None = None, poll: bool | None = None, respect_quiet: b
     """Run by /api/cron/tick every few minutes (an external pinger calls it)."""
     now = _as_aware(now) or utcnow()
     stats = {"ingested": 0, "reminders": 0, "handed_off": 0, "writes_retried": 0, "writes_ok": 0}
-    if (config.POLL_ENABLED if poll is None else poll) and config.TMS_API_KEY:
+    if config.POLL_ENABLED if poll is None else poll:
         stats["ingested"] = poll_tms()
     _retry_writes(stats)
     _timers(now, stats, respect_quiet)
     return stats
 
 
+def poller_key() -> str | None:
+    """The key the background poller reads the NDR feed with: TMS_API_KEY, or,
+    on the sandbox with TMS_AUTO_TENANT, a tenant of our own made once and kept."""
+    if config.TMS_API_KEY:
+        return config.TMS_API_KEY
+    if not config.TMS_AUTO_TENANT:
+        return None
+    from .db import Setting
+    from .tms import endpoints as ep
+    with SessionLocal() as db:
+        row = db.get(Setting, "poller_tms_key")
+        if row:
+            return row.value
+        try:
+            import httpx
+            r = httpx.post(config.TMS_BASE_URL.rstrip("/") + ep.PATHS["create_tenant"],
+                           json={"name": "ndr-rescue-poller"}, timeout=20)
+            key = (r.json() or {}).get("api_key") if r.status_code < 300 else None
+        except Exception as e:  # noqa: BLE001
+            log.warning("could not create a sandbox tenant: %s", type(e).__name__)
+            return None
+        if key:
+            db.add(Setting(key="poller_tms_key", value=key))
+            db.commit()
+        return key
+
+
 def poll_tms() -> int:
+    """Read the open NDR feed (the webhook drops events, so polling is the source
+    of truth) and start a conversation for each NDR we haven't seen."""
+    key = poller_key()
+    if not key:
+        return 0
     n = 0
+    with SessionLocal() as db:
+        total = db.scalar(select(func.count(Conversation.id)).where(Conversation.channel == "web")) or 0
+    budget = config.POLL_MAX_NEW
+    if config.POLL_MAX_TOTAL:
+        budget = min(budget, max(0, config.POLL_MAX_TOTAL - total))
+    if budget <= 0:
+        return 0
     try:
-        for ndr in tms_client().iter_ndrs():
+        for ndr in tms_client(key).iter_ndrs(status="open", max_pages=5):
             with SessionLocal() as db:
                 seen = db.scalars(select(Conversation.id).where(Conversation.ndr_id == ndr.get("ndr_id"))).first()
             if not seen:
-                ingest_ndr(ndr)
+                ingest_ndr(ndr, channel="web", tms_key=key)
                 n += 1
+                if n >= budget:
+                    break
     except TMSError as e:
         log.warning("poll stopped: %s", e.kind)
     return n
+
+
+def webhook_ndr(payload: dict) -> int:
+    """POST /api/webhooks/tms: an ndr.created event. Start the conversation at
+    once; if the event carries only an AWB, read the NDR first. The poller
+    still runs, so a dropped event is picked up on the next tick."""
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    ndr = data.get("ndr") if isinstance(data.get("ndr"), dict) else data
+    key = poller_key()
+    if not _looks_like_ndr(ndr):
+        if not (ndr.get("awb") and key):
+            return 0
+        ndr = find_ndr(tms_client(key), ndr["awb"])
+    with SessionLocal() as db:
+        if db.scalars(select(Conversation.id).where(Conversation.ndr_id == ndr.get("ndr_id"))).first():
+            return 0
+    ingest_ndr(ndr, channel="web", tms_key=key)
+    return 1
 
 
 def _retry_writes(stats: dict) -> None:

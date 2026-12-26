@@ -6,6 +6,7 @@ import pytest
 
 os.environ["DATABASE_URL"] = "sqlite:///" + tempfile.mktemp(suffix=".db")
 os.environ["LLM_PROVIDER"] = "mock"
+os.environ["BACKGROUND_TICK_SECONDS"] = "0"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -226,3 +227,31 @@ def test_voice_keypad_9_opts_out(env):
     api.post(f"/call/{token}/answer")
     r = api.post(f"/call/{token}/press", json={"digit": "9"}).json()
     assert r["done"] and awb in tms.opted_out
+
+
+def test_poller_starts_new_ndrs_once_and_respects_the_cap(env, monkeypatch):
+    api, tms, key = env
+    from app import config
+    from app.db import Conversation, SessionLocal
+    monkeypatch.setattr(config, "TMS_API_KEY", key)
+    monkeypatch.setattr(config, "POLL_MAX_NEW", 7)
+    with SessionLocal() as db:
+        before = db.query(Conversation).filter(Conversation.channel == "web").count()
+    assert services.poll_tms() == 7
+    services.poll_tms()
+    with SessionLocal() as db:
+        web = db.query(Conversation).filter(Conversation.channel == "web").all()
+    assert len(web) - before == 14 and len({c.ndr_id for c in web}) == len(web)
+
+
+def test_webhook_starts_the_conversation_and_ignores_repeats(env, monkeypatch):
+    api, tms, key = env
+    from app import config
+    monkeypatch.setattr(config, "CRON_TOKEN", "t0k")
+    monkeypatch.setattr(config, "TMS_API_KEY", key)
+    ndr = tms.ndrs[1999]
+    assert api.post("/api/webhooks/tms/nope", json={}).status_code == 403
+    r = api.post("/api/webhooks/tms/t0k", json={"event": "ndr.created", "data": {"awb": ndr["awb"]}})
+    assert r.status_code == 200 and r.json()["started"] == 1
+    r = api.post("/api/webhooks/tms/t0k", json={"event": "ndr.created", "data": ndr})
+    assert r.json()["started"] == 0

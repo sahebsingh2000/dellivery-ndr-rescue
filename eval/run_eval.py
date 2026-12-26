@@ -58,6 +58,7 @@ def run(fail_rate: float, lost_rate: float, limit: int | None = None, verbose: b
     db_file = tempfile.mktemp(suffix=".db")
     os.environ["DATABASE_URL"] = f"sqlite:///{db_file}"
     os.environ.setdefault("LLM_PROVIDER", "mock")
+    os.environ["BACKGROUND_TICK_SECONDS"] = "0"
 
     from fastapi.testclient import TestClient
 

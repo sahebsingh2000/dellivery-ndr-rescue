@@ -123,6 +123,13 @@ class OptOut(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
+class Setting(Base):
+    """Small key/value store, e.g. the poller's own sandbox key."""
+    __tablename__ = "settings"
+    key = Column(String, primary_key=True)
+    value = Column(String)
+
+
 class LLMCall(Base):
     __tablename__ = "llm_calls"
     id = Column(Integer, primary_key=True, autoincrement=True)
