@@ -1,28 +1,40 @@
 {% extends "base.html" %}{% block body %}
-<div class="kpis">
-<div class="kpi"><b>{{ m.conversations }}</b><span>conversations</span></div>
-<div class="kpi"><b>{{ m.reply_rate }}%</b><span>customers replied</span></div>
-<div class="kpi"><b>{{ m.rescued }} ({{ m.rescue_rate }}%)</b><span>rescued (re-attempt, address, prepaid)</span></div>
-<div class="kpi"><b>{{ m.contacted }} ({{ m.contact_rate }}%)</b><span>contacted</span></div>
-<div class="kpi"><b>{{ m.resolved }}</b><span>resolved</span></div>
-<div class="kpi"><b>{{ m.median_minutes_to_resolve if m.median_minutes_to_resolve is not none else "–" }}</b><span>median minutes to resolve</span></div>
-<div class="kpi"><b>{{ m.needs_attention }}</b><span><a href="/console?attention=1">need the desk</a></span></div>
-<div class="kpi"><b>Rs {{ m.cost_per_rescue_inr if m.cost_per_rescue_inr is not none else 0 }}</b><span>LLM cost per rescue</span></div>
+<div class="pagehead"><div><h1>NDR desk</h1><p class="muted">Every failed delivery the agent is working on. Click a row to read the chat, take over or book by hand.</p></div>
+<a class="btn ghost" href="/console/metrics">Full metrics →</a></div>
+<div class="kpis main4">
+<div class="kpi"><span>Contacted</span><b>{{ m.contact_rate }}%</b><small>{{ m.contacted }} of {{ m.conversations }} NDRs messaged{% if m.contacted_within_30_min_of_attempt is not none %}, {{ m.contacted_within_30_min_of_attempt }}% within 30 min of the attempt{% endif %}</small></div>
+<div class="kpi"><span>Resolved</span><b>{{ m.resolved }}</b><small>closed with an outcome written to the TMS</small></div>
+<div class="kpi good"><span>Rescued</span><b>{{ m.rescue_rate }}%</b><small>{{ m.rescued }} saved from return: re-attempt, address or prepaid</small></div>
+<div class="kpi"><span>Time to resolve</span><b>{{ m.median_minutes_to_resolve if m.median_minutes_to_resolve is not none else "–" }}<em> min</em></b><small>median, NDR to TMS write</small></div>
 </div>
-<div class="card" style="margin-top:16px">
+<div class="kpis minor">
+<div class="kpi"><span>Replied</span><b>{{ m.reply_rate }}%</b></div>
+<div class="kpi warn"><span><a href="/console?status=handed_off">With the desk</a></span><b>{{ m.handed_to_desk if m.handed_to_desk is defined else m.needs_attention }}</b></div>
+<div class="kpi"><span>Opted out</span><b>{{ m.opted_out if m.opted_out is defined else 0 }}</b></div>
+<div class="kpi"><span>LLM cost per rescue</span><b>Rs {{ m.cost_per_rescue_inr if m.cost_per_rescue_inr is not none else 0 }}</b></div>
+</div>
+{% if queue %}<div class="card queue"><h2>Waiting for a person <span class="pill handed_off">{{ queue|length }}</span></h2>
+<table><tbody>{% for c in queue %}<tr class="rowlink" data-href="/console/c/{{ c.id }}">
+<td><a href="/console/c/{{ c.id }}">{{ c.awb }}</a></td><td>{{ c.brand }}</td><td>{{ c.lang|label }}</td>
+<td class="why">{{ why[c.id]|label }}</td><td>{% if c.taken_over_by %}<span class="pill agent">{{ c.taken_over_by }} has it</span>{% else %}<span class="pill handed_off">unassigned</span>{% endif %}</td>
+<td class="muted">{{ c.updated_at|ago }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<div class="card">
 <form class="filters" method="get" action="/console">
 <input name="q" value="{{ q }}" placeholder="Search AWB">
 {% for f, label in [("status","Status"),("brand","Brand"),("reason_code","Reason"),("lang","Language"),("outcome","Outcome"),("channel","Channel")] %}
-<select name="{{ f }}"><option value="">{{ label }}: all</option>{% for o in options[f] %}<option {% if active.get(f)==o %}selected{% endif %}>{{ o }}</option>{% endfor %}</select>
+<select name="{{ f }}" onchange="this.form.submit()"><option value="">{{ label }}: all</option>{% for o in options[f] %}<option value="{{ o }}" {% if active.get(f)==o %}selected{% endif %}>{{ o|label }}</option>{% endfor %}</select>
 {% endfor %}
-<label><input type="checkbox" name="attention" value="1" {% if active.get("attention") %}checked{% endif %}> needs desk</label>
-<button>Filter</button> <a href="/console">Clear</a></form></div>
-<div class="card"><table><thead><tr><th>AWB</th><th>Brand</th><th>Reason</th><th>Lang</th><th>Status</th><th>Outcome</th><th>Owner</th><th>Updated</th></tr></thead><tbody>
-{% for c in rows %}<tr>
-<td><a href="/console/c/{{ c.id }}">{{ c.awb }}</a>{% if c.needs_attention %} <span class="pill handed_off">desk</span>{% endif %}</td>
-<td>{{ c.brand }}</td><td>{{ c.reason_code }}</td><td>{{ c.lang }}</td>
-<td><span class="pill {{ c.status }}">{{ c.status }}</span></td><td>{{ c.outcome or "" }}</td>
-<td>{{ c.taken_over_by or "bot" }}</td><td class="muted">{{ c.updated_at|ist }}</td></tr>
-{% else %}<tr><td colspan="8" class="muted">No conversations yet. Start a demo chat from the home page.</td></tr>{% endfor %}
-</tbody></table><p class="muted">Live: this list refreshes every 10 seconds.</p></div>
+<label class="chk"><input type="checkbox" name="attention" value="1" onchange="this.form.submit()" {% if active.get("attention") %}checked{% endif %}> needs the desk</label>
+<button>Search</button>{% if active or q %} <a href="/console">Clear filters</a>{% endif %}<span class="sp"></span><span class="muted">{{ rows|length }} shown</span></form>
+<table class="list"><thead><tr><th>Shipment</th><th>Reason</th><th>Language</th><th>Last message</th><th>Status</th><th>Outcome</th><th>Updated</th></tr></thead><tbody>
+{% for c in rows %}<tr class="rowlink" data-href="/console/c/{{ c.id }}">
+<td><a href="/console/c/{{ c.id }}">{{ c.awb }}</a><div class="muted small">{{ c.brand }}{% if c.channel != "web" %} · {{ c.channel }}{% endif %}</div></td>
+<td>{{ c.reason_code|label }}</td><td>{{ c.lang|label }}</td>
+<td class="preview">{{ preview[c.id] }}</td>
+<td><span class="pill {{ c.status }}">{{ c.status|label }}</span>{% if c.taken_over_by %}<div class="muted small">{{ c.taken_over_by }} has it</div>{% elif c.status == "handed_off" and why[c.id] %}<div class="muted small">{{ why[c.id]|label }}</div>{% endif %}</td>
+<td>{{ c.outcome|label if c.outcome else "" }}</td>
+<td class="muted" title="{{ c.updated_at|ist }}">{{ c.updated_at|ago }}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">No conversations match. <a href="/">Start a demo chat</a> or clear the filters.</td></tr>{% endfor %}
+</tbody></table><p class="muted small">Live: this page refreshes every 10 seconds. Names and phone numbers are masked in previews.</p></div>
+<script>document.querySelectorAll("tr.rowlink").forEach(function(r){r.addEventListener("click",function(e){if(e.target.tagName!=="A"){location.href=r.dataset.href}})})</script>
 <script src="/static/live.js" data-target="main" data-every="10000"></script>{% endblock %}

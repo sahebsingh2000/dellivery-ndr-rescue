@@ -160,6 +160,12 @@ T = {
         "hi": "माफ़ कीजिए, पिनकोड {pin} पर हम डिलीवर नहीं करते। पिनकोड एक बार जाँच लीजिए? अगर सही है तो हमारी टीम आपको कॉल करेगी।",
         "ta": "மன்னிக்கவும், பின்கோடு {pin}-க்கு நாங்கள் டெலிவரி செய்வதில்லை. பின்கோடைச் சரிபார்க்க முடியுமா? சரியென்றால் எங்கள் குழு உங்களை அழைக்கும்.",
     },
+    "pincode_serviceable": {
+        "en": "Good news, we deliver to {pin}.",
+        "hinglish": "Achhi baat, {pin} mein hum deliver karte hain.",
+        "hi": "अच्छी बात, {pin} में हम डिलीवर करते हैं।",
+        "ta": "நல்ல செய்தி, {pin} பகுதிக்கு நாங்கள் டெலிவரி செய்கிறோம்.",
+    },
     "confirm_address": {
         "en": "To confirm, the new address is: {line1}, near {landmark}, pincode {pin}. Is that correct?",
         "hinglish": "Confirm kar lein, naya address hai: {line1}, {landmark} ke paas, pincode {pin}. Sahi hai?",

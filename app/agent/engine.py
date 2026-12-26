@@ -214,6 +214,7 @@ def _propose_address(st: ConvState, ndr: dict, ctx: Ctx, p: Parsed) -> list:
             d.pop("pincode", None)
             return [t("pincode_not_serviceable", st.lang, pin=p.pincode)]
         d["pincode"] = p.pincode
+        d["pincode_serviceable"] = ok is True
     if not d.get("line1"):
         return [t("intro_ADDRESS_ISSUE", st.lang, name=_first_name(ndr), brand=ndr.get("brand", ""), item=_item(ndr))]
     if not has_house_number(d.get("line1")):
@@ -224,7 +225,10 @@ def _propose_address(st: ConvState, ndr: dict, ctx: Ctx, p: Parsed) -> list:
         return [t("ask_pincode", st.lang)]
     st.pending = {"action": "address_update", "line1": d["line1"], "landmark": d["landmark"], "pincode": d["pincode"]}
     st.status = "awaiting_confirm"
-    return [t("confirm_address", st.lang, line1=d["line1"], landmark=d["landmark"], pin=d["pincode"])]
+    msg = t("confirm_address", st.lang, line1=d["line1"], landmark=d["landmark"], pin=d["pincode"])
+    if d.get("pincode_serviceable"):
+        msg = t("pincode_serviceable", st.lang, pin=d["pincode"]) + " " + msg
+    return [msg]
 
 
 def _handoff(st: ConvState, reason: str) -> list:

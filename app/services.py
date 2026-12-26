@@ -511,7 +511,7 @@ def demo_skip_ahead(conv_id: str) -> dict:
     stats = {"reminders": 0, "handed_off": 0}
     with SessionLocal() as db:
         conv = db.get(Conversation, conv_id)
-        if conv is None or conv.channel != "demo":
+        if conv is None or conv.channel not in ("demo", "sample"):
             raise KeyError(conv_id)
         if conv.last_bot_at:
             conv.last_bot_at = _as_aware(conv.last_bot_at) - timedelta(

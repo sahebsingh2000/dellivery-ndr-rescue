@@ -256,3 +256,22 @@ def test_webhook_starts_the_conversation_and_ignores_repeats(env, monkeypatch):
     assert r.status_code == 200 and r.json()["started"] == 1
     r = api.post("/api/webhooks/tms/t0k", json={"event": "ndr.created", "data": ndr})
     assert r.json()["started"] == 0
+
+
+def test_sample_day_fills_the_console_with_a_believable_shift(env):
+    api, tms, key = env
+    from app.seed import seed_sample_day
+    from app.db import Conversation, SessionLocal
+    from app.tms.demo import DEMO_KEY, demo_client
+    mocked = services.tms_client
+    services.tms_client = lambda k=None: demo_client() if k == DEMO_KEY else mocked(k)
+    made = seed_sample_day(n=12, seed=3)
+    assert made == 12 and seed_sample_day(n=12) == 0               # only once
+    with SessionLocal() as db:
+        sample = db.query(Conversation).filter(Conversation.channel == "sample").all()
+    assert {c.status for c in sample} & {"resolved"} and all(c.first_contact_at for c in sample)
+    api.post("/login", data={"username": "ritu", "password": "demo-ritu"})
+    html = api.get("/console?channel=sample").text
+    assert "Rescued" in html and "Time to resolve" in html and "sample" in html
+    cid = sample[0].id
+    assert api.get(f"/console/c/{cid}").status_code == 200

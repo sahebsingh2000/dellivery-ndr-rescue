@@ -28,3 +28,16 @@ body.chat{background:#ece5dd}.chatwrap{max-width:520px;margin:0 auto;height:100v
 .pad button{font-size:22px;padding:14px;border-radius:50%;aspect-ratio:1;background:#075e54}.pad button:disabled{background:#cbd5e1}
 .callbar{display:block;background:#075e54;color:#fff;text-align:center;padding:10px;text-decoration:none;font-weight:600}
 .callbar[hidden]{display:none}
+/* console polish */
+.pagehead{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:12px}.pagehead h1{margin:0 0 2px;font-size:22px}
+.btn{display:inline-block;padding:7px 12px;border-radius:6px;background:var(--brand);color:#fff;text-decoration:none}.btn.ghost{background:#fff;color:var(--brand);border:1px solid var(--line)}
+.kpis.main4{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}.kpis.minor{margin-top:12px}
+.kpi span{display:block}.kpi small{display:block;color:var(--muted);font-size:12px;margin-top:2px}.kpi b em{font-size:14px;font-style:normal;color:var(--muted)}
+.kpis.main4 .kpi b{font-size:30px}.kpi.good{border-left:4px solid var(--brand)}.kpi.warn{border-left:4px solid #f59e0b}
+.queue h2,.card h2{font-size:16px;margin:0 0 8px}.queue{border-left:4px solid #f59e0b}
+tr.rowlink{cursor:pointer}tr.rowlink:hover td{background:#f9fafb}.preview{color:#374151;max-width:360px}.small{font-size:12px}
+.pill.awaiting_reply{background:#e0e7ff}.pill.awaiting_confirm{background:#ede9fe}.pill.agent{background:#e0f2fe}
+.chk{display:flex;gap:6px;align-items:center}.filters .sp{flex:1}
+header.top a.on{text-decoration:underline;opacity:1}
+@media(max-width:700px){.preview{display:none}}
+.card.banner{background:#fffbeb;border-color:#fcd34d}

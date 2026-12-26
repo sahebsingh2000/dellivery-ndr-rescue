@@ -3,11 +3,13 @@
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
 <div class="grid2">
 <div>
-<div class="card"><h3 style="margin-top:0">{{ ship.awb }} · {{ ship.brand }} <span class="pill {{ conv.status }}">{{ conv.status }}</span></h3>
-<p class="muted">{{ ship.reason_code }} · attempt {{ ship.attempt_no }} · "{{ ship.courier_remark }}" · COD Rs {{ ship.cod_amount }}<br>
-Customer {{ ship.customer_name }} · {{ ship.customer_phone|mask_phone }} · {{ conv.lang }} · outcome: <b>{{ conv.outcome or "open" }}</b>
+{% set why = (conv.state or {}).get("handoff_reason") %}
+{% if conv.status == "handed_off" and not conv.taken_over_by %}<div class="card banner">This chat needs a person: <b>{{ ("no_reply_h" if why == "no_reply" else why)|label }}</b>. Take it over to reply or book by hand.</div>{% endif %}
+<div class="card"><h3 style="margin-top:0">{{ ship.awb }} · {{ ship.brand }} <span class="pill {{ conv.status }}">{{ conv.status|label }}</span></h3>
+<p class="muted">{{ ship.reason_code|label }} · attempt {{ ship.attempt_no }} · courier said "{{ ship.courier_remark }}" · COD Rs {{ ship.cod_amount }}<br>
+Customer {{ ship.customer_name }} · {{ ship.customer_phone|mask_phone }} · {{ conv.lang|label }} · outcome: <b>{{ conv.outcome|label if conv.outcome else "open" }}</b>
 {% if conv.channel != "eval" %}· <a href="/c/{{ conv.token }}" target="_blank">customer view</a>{% endif %}</p>
-<div class="thread">{% for m in msgs %}<div class="msg {{ m.sender }}">{{ m.text }}<small>{{ m.sender }}{% if m.author %} ({{ m.author }}){% endif %} · {{ m.created_at|ist }}</small></div>{% endfor %}</div>
+<div class="thread">{% for m in msgs %}<div class="msg {{ m.sender }}">{{ m.text }}<small>{{ {"bot": "Agent", "customer": "Customer", "agent": "Desk"}.get(m.sender, m.sender) }}{% if m.author %} ({{ m.author }}){% endif %} · {{ m.created_at|ist }}</small></div>{% endfor %}</div>
 {% if conv.status != "opted_out" %}
 <form method="post" action="/console/c/{{ conv.id }}/send" style="display:flex;gap:8px;margin-top:10px">
 <input name="text" style="flex:1" placeholder="Reply as the desk (takes over the chat)" required><button>Send</button></form>
@@ -22,12 +24,13 @@ Customer {{ ship.customer_name }} · {{ ship.customer_phone|mask_phone }} · {{ 
 <form method="post" action="/console/c/{{ conv.id }}/resolve" class="filters">
 <input type="hidden" name="action" value="reattempt"><input type="date" name="date" required>
 <select name="slot"><option>morning</option><option>afternoon</option><option>evening</option></select><button>Book re-attempt</button></form>
-<form method="post" action="/console/c/{{ conv.id }}/resolve" style="margin-top:8px"><input type="hidden" name="action" value="rto"><button class="danger">Mark RTO</button></form>
+<form method="post" action="/console/c/{{ conv.id }}/resolve" style="margin-top:8px;display:inline-block"><input type="hidden" name="action" value="rto"><button class="danger">Mark RTO</button></form>
+<p class="muted small">The desk's bookings go through the same outbox and idempotency key as the agent's, so a double click can't book twice.</p>
 </div>{% endif %}
 </div>
 <div>
 <div class="card"><h4 style="margin-top:0">Shipment timeline</h4><ol class="timeline">
-{% for e in events %}<li><b>{{ e.kind.replace("_"," ") }}</b> <span class="muted">{{ e.created_at|ist }}</span>{% if e.detail %}<br><span class="muted">{% for k, v in e.detail.items() if v not in (none, "", {}) %}{{ k.replace("_"," ") }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</span>{% endif %}</li>{% endfor %}
+{% for e in events %}<li><b>{{ e.kind.replace("_"," ")|capitalize }}</b> <span class="muted">{{ e.created_at|ist }}</span>{% if e.detail %}<br><span class="muted">{% for k, v in e.detail.items() if v not in (none, "", {}) %}{{ k.replace("_"," ") }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</span>{% endif %}</li>{% endfor %}
 </ol></div>
 {% if tms_now %}<div class="card"><h4 style="margin-top:0">What the TMS shows now</h4>
 {% if tms_now.error %}<p class="muted">Couldn't read the shipment just now ({{ tms_now.error }}). The outbox retries pending writes.</p>

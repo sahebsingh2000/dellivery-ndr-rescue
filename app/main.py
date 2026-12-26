@@ -35,6 +35,12 @@ BASE = Path(__file__).parent
 @asynccontextmanager
 async def lifespan(_app):
     init_db()
+    if config.SEED_SAMPLE_DAY:
+        from .seed import seed_sample_day
+        try:
+            await asyncio.to_thread(seed_sample_day)
+        except Exception:  # noqa: BLE001
+            logging.getLogger("seed").exception("sample day failed")
     task = None
     if config.BACKGROUND_TICK_SECONDS > 0:
         task = asyncio.create_task(_background_tick(config.BACKGROUND_TICK_SECONDS))
@@ -74,6 +80,38 @@ app.mount("/static", StaticFiles(directory=BASE / "web" / "static"), name="stati
 templates = Jinja2Templates(directory=BASE / "web" / "templates")
 templates.env.filters["ist"] = lambda d: d.astimezone(IST).strftime("%d %b, %I:%M %p") if d else ""
 templates.env.filters["mask_phone"] = mask_phone
+LABELS = {
+    "en": "English", "hi": "Hindi", "hinglish": "Hinglish", "ta": "Tamil",
+    "CUSTOMER_NOT_REACHABLE": "Not reachable", "ADDRESS_ISSUE": "Address issue",
+    "FUTURE_DELIVERY_REQUESTED": "Wants later", "CUSTOMER_REFUSED": "Refused", "COD_NOT_READY": "Cash not ready",
+    "awaiting_reply": "Waiting for customer", "awaiting_confirm": "Waiting for a yes", "write_pending": "Writing to TMS",
+    "resolved": "Resolved", "handed_off": "With the desk", "closed": "Closed", "opted_out": "Opted out",
+    "reattempt": "Re-attempt booked", "address_update": "Address fixed", "prepaid": "Switched to prepaid",
+    "rto": "Return (RTO)", "opt_out": "STOP", "no_reply": "No reply", "close_politely": "Closed (abuse)",
+    "redirect": "Off-topic", "no_promise": "Asked for a discount", "handoff": "Sent to desk",
+    "no_reply_h": "no reply after reminder and call", "could_not_understand": "couldn't understand",
+    "customer_asked_for_human": "asked for a person", "change_after_write": "wants to change a booking",
+    "unclear_confirmation": "unclear yes/no", "no_valid_slot": "no slot in range", "tms_rejected_write": "TMS refused the write",
+    "write_expired": "TMS down past the slot", "says_already_received": "says already received",
+    "taken_over": "taken over", "action_not_allowed_for_brand": "not allowed for this brand",
+}
+templates.env.filters["label"] = lambda v: LABELS.get(v, (v or "").replace("_", " "))
+
+
+def _ago(d):
+    if not d:
+        return ""
+    secs = (datetime.now(timezone.utc) - (d if d.tzinfo else d.replace(tzinfo=timezone.utc))).total_seconds()
+    if secs < 60:
+        return "just now"
+    if secs < 3600:
+        return f"{int(secs // 60)} min ago"
+    if secs < 86400:
+        return f"{int(secs // 3600)} h ago"
+    return d.astimezone(IST).strftime("%d %b")
+
+
+templates.env.filters["ago"] = _ago
 
 DATA = BASE.parent / "data" / "ndr_events.jsonl"
 
@@ -355,8 +393,27 @@ def console(request: Request, user: dict = Depends(require_user)):
         options = {f: sorted(x for x in db.scalars(select(getattr(Conversation, f)).distinct()).all() if x)
                    for f in FILTERS}
         m = compute_metrics(db)
+        ids = [c.id for c in rows]
+        last = {}
+        if ids:
+            for msg in db.scalars(select(Message).where(Message.conversation_id.in_(ids)).order_by(Message.id)).all():
+                last[msg.conversation_id] = msg
+        queue = db.scalars(select(Conversation).where(Conversation.status == "handed_off")
+                           .order_by(Conversation.updated_at.desc()).limit(8)).all()
+    from .agent.safety import mask_pii
+
+    def preview(c):
+        msg = last.get(c.id)
+        if not msg:
+            return ""
+        t = mask_pii(msg.text or "")
+        who = f"{(msg.author or 'Desk').title()}: " if msg.sender == "agent" else "" if msg.sender == "customer" else "Bot: "
+        return who + (t[:90] + ("…" if len(t) > 90 else ""))
     return templates.TemplateResponse(request, "console.html", {
-        "user": user, "rows": rows, "options": options, "active": active, "q": search, "m": m})
+        "user": user, "rows": rows, "options": options, "active": active, "q": search, "m": m,
+        "preview": {c.id: preview(c) for c in rows}, "queue": queue,
+        "why": {c.id: ("no_reply_h" if (c.state or {}).get("handoff_reason") == "no_reply" else (c.state or {}).get("handoff_reason"))
+                for c in list(rows) + list(queue)}})
 
 
 @app.get("/console/c/{conv_id}", response_class=HTMLResponse)
