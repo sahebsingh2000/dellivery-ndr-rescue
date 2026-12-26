@@ -185,15 +185,15 @@ def create_app(tms: MockTMS | None = None) -> FastAPI:
             tms.status[awb] = "REATTEMPT_SCHEDULED"
             tms.next_attempt[awb] = {"date": body["date"], "slot": body["slot"]}
         elif action == "address_update":
-            tms.status[awb] = "ADDRESS_UPDATED"
+            # The sandbox keeps the status at NDR and changes the address (seen live, 26 Dec).
             n = tms.by_awb[awb]
             n["address"] = {**(n.get("address") or {}), **{k: body.get(k) for k in ("line1", "landmark", "city", "pincode") if k in body}}
         elif action == "prepaid":
-            tms.status[awb] = tms.payment_mode[awb] = "PREPAID_PENDING"
+            tms.payment_mode[awb] = "PREPAID_PENDING"      # status stays NDR, as on the sandbox
             resp["payment_mode"] = "PREPAID_PENDING"
             resp["payment_link"] = f"https://pay.example.invalid/{awb}"
         elif action == "rto":
-            tms.status[awb] = "RTO_INITIATED"
+            tms.status[awb] = "RTO_CONFIRMED"
         elif action == "opt_out":
             tms.opted_out.add(awb)
             resp["opted_out"] = True
