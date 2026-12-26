@@ -70,7 +70,8 @@ def test_quota_error_rests_the_llm_and_rules_carry_on(gemini, monkeypatch):
     monkeypatch.setattr(llm.httpx, "post", post)
     assert gemini("hello", "en") is None
     assert gemini("hello again", "en") is None
-    assert len(calls) == 1 and "429" in gemini.last_error      # the second message did not wait on the LLM
+    # Each model was tried once, then the reader rests: the second message did not wait on the LLM.
+    assert len(calls) == len(llm.GEMINI_MODELS) and "429" in gemini.last_error
 
 
 def test_unknown_model_falls_back_to_the_next(gemini, monkeypatch):
@@ -82,6 +83,14 @@ def test_unknown_model_falls_back_to_the_next(gemini, monkeypatch):
     monkeypatch.setattr(llm.httpx, "post", post)
     assert gemini("ok", "en").intent == "yes"
     assert tried[:2] == llm.GEMINI_MODELS[:2] and gemini.model == llm.GEMINI_MODELS[1]
+
+
+def test_busy_model_hands_over_to_the_next(gemini, monkeypatch):
+    def post(url, headers, json, timeout):
+        return FakeResp(503) if json["model"] == llm.GEMINI_MODELS[0] else answer({"intent": "rto"})
+    monkeypatch.setattr(llm.httpx, "post", post)
+    assert gemini("nahi chahiye", "hinglish").intent == "rto"
+    assert gemini.model == llm.GEMINI_MODELS[1] and gemini.cooldown_until == 0.0
 
 
 def test_no_key_means_mock(monkeypatch):

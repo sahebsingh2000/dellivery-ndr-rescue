@@ -92,6 +92,8 @@ def _ctx(db, conv: Conversation, ship: Shipment) -> engine.Ctx:
              (ship.address or {}).get("line1", "")]
 
     def llm_read(text: str, lang: str):
+        if conv.channel == "sample" and _llm.active:
+            return None                      # the sample shift never spends LLM quota
         before = len(_llm.usage)
         parsed = _llm(text, lang, known_pii=known)
         for u in _llm.usage[before:]:

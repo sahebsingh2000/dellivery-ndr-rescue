@@ -160,6 +160,7 @@ def _llm_check(step):
         step("llm_fallback", True, provider="mock", note="no LLM key set; the rules handle every message")
         return
     t0 = time.time()
+    reader.cooldown_until, reader.last_error = 0.0, ""      # a fresh try, whatever earlier calls hit
     p = reader("bhai main kal raat tak bahar hu, uske baad wale din shaam ko de jana", "hinglish")
     step("llm_fallback", p is not None, provider=reader.provider, model=reader.model,
          intent=getattr(p, "intent", None), day_offset=getattr(p, "day_offset", None), slot=getattr(p, "slot", None),

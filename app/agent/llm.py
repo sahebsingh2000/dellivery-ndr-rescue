@@ -151,14 +151,17 @@ class LLMReader:
         t0 = time.monotonic()
         models = self.models or [self.model]
         r = None
-        for model in models:
+        for i, model in enumerate(models):
             r = self._post(masked, model, thinking_off=self.provider == "gemini")
             if r.status_code == 400 and self.provider == "gemini":
                 r = self._post(masked, model, thinking_off=False)    # model without that switch
-            if r.status_code != 404:
-                if r.status_code < 300 and model != self.model:
-                    self.model, self.models = model, [model]          # remember the one that works
-                break
+            # 404: model retired. 429/5xx: that model is busy or out of quota; the next may not be.
+            if r.status_code in (404, 429, 500, 502, 503, 504) and i < len(models) - 1:
+                continue
+            if r.status_code < 300 and model != self.model:
+                self.model = model                                    # prefer the one that answered
+                self.models = [model] + [m for m in models if m != model]
+            break
         r.raise_for_status()
         body = r.json()
         u = body.get("usage") or {}
