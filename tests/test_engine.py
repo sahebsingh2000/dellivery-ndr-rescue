@@ -161,3 +161,19 @@ def test_pii_is_masked_before_llm():
     m = mask_pii(text, known=["Kavya Sharma"])
     for secret in ("9876543210", "Kavya", "560038", "302", "a@b.com"):
         assert secret not in m
+
+
+def test_reminder_while_waiting_for_a_yes_repeats_the_read_back():
+    st, out, _ = chat(["tomorrow evening please"])
+    r = engine.reminder(st, NDR, MON_11AM.replace(hour=12))
+    assert r.state.status == "awaiting_confirm" and len(r.replies) == 2
+    assert "Tue, 22 Dec" in r.replies[1] and "correct" in r.replies[1]
+    # ... so a plain yes after the reminder books it.
+    r2 = engine.on_message(r.state, "yes", NDR, engine.Ctx(now=MON_11AM.replace(hour=12), pincode_ok=lambda p: True))
+    assert r2.write and r2.write["date"] == "2026-12-22"
+
+
+def test_reminder_drops_a_proposal_whose_slot_has_started():
+    st, out, _ = chat(["today evening"])
+    r = engine.reminder(st, NDR, MON_11AM.replace(hour=18))
+    assert r.state.status == "awaiting_reply" and r.state.pending is None and len(r.replies) == 1

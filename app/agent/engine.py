@@ -371,11 +371,38 @@ def after_write(state: ConvState, write: dict, outcome: str, ndr: dict, ctx: Ctx
 
 # ------------------------------------------------------------------ timers
 
-def reminder(state: ConvState, ndr: dict) -> Result:
+def reminder(state: ConvState, ndr: dict, now: datetime | None = None) -> Result:
+    """One nudge. If we were waiting for a yes, repeat what we read back,
+    so the customer can just answer it; if a re-attempt we proposed is no
+    longer bookable (its slot started meanwhile), ask for a new day instead."""
     st = ConvState.from_dict(state.to_dict())
     st.reminders += 1
-    return Result(st, [t("reminder", st.lang, name=_first_name(ndr), brand=ndr.get("brand", ""))],
-                  events=[("reminder_sent", {})])
+    name, brand = _first_name(ndr), ndr.get("brand", "")
+    if st.status == "awaiting_confirm" and st.pending:
+        again = _readback(st, now)
+        if again:
+            return Result(st, [t("reminder_confirm", st.lang, name=name, brand=brand), again],
+                          events=[("reminder_sent", {"waiting_for": "confirmation"})])
+        st.pending, st.status = None, "awaiting_reply"
+    return Result(st, [t("reminder", st.lang, name=name, brand=brand)], events=[("reminder_sent", {})])
+
+
+def _readback(st: ConvState, now: datetime | None) -> str | None:
+    p = st.pending or {}
+    if p.get("action") == "reattempt":
+        d = date.fromisoformat(p["date"])
+        if now is not None:
+            chk = dates.check((d - now.astimezone(dates.IST).date()).days, p["slot"], now)
+            if not chk.ok:
+                return None
+        return t("confirm_reattempt", st.lang, date=fmt_date(d, st.lang), slot=fmt_slot(p["slot"], st.lang))
+    if p.get("action") == "address_update":
+        return t("confirm_address", st.lang, line1=p["line1"], landmark=p["landmark"], pin=p["pincode"])
+    if p.get("action") == "prepaid":
+        return t("confirm_prepaid", st.lang, amount=p.get("amount"))
+    if p.get("action") == "rto":
+        return t("confirm_rto", st.lang)
+    return None
 
 
 def no_reply_handoff(state: ConvState) -> Result:

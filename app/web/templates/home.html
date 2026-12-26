@@ -7,5 +7,6 @@
 <label>First message language <select name="lang"><option value="auto">from TMS / English</option>{% for l in langs %}<option>{{ l }}</option>{% endfor %}</select></label>
 <button>Start a demo chat</button></form>
 <p class="muted">Demo chats use a sample shipment with a made-up phone number. Reply in any of the four languages, for example "kal shaam ko bhej do" or "STOP".</p>
+<p class="muted">To see what happens when a customer doesn't answer, press <b>Demo: pretend I didn't reply for an hour</b> in the chat. The first press sends the reminder; the second places a voice call that speaks a short menu in the chat's language and takes keypad answers.</p>
 <h3>Ops console</h3><p>Open the <a href="/login">ops console</a> to see every conversation, take one over and watch the metrics. Test logins are in the README.</p>
 </div>{% endblock %}

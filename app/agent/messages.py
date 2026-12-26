@@ -266,6 +266,12 @@ T = {
         "hi": "नमस्ते {name}, आपके {brand} ऑर्डर के बारे में याद दिला रहे हैं। दिन और समय बताइए, हम डिलीवर कर देंगे। संदेश बंद करने के लिए STOP लिखें।",
         "ta": "வணக்கம் {name}, உங்கள் {brand} ஆர்டர் பற்றி நினைவூட்டுகிறோம். நாள் மற்றும் நேரம் சொல்லுங்கள், டெலிவரி செய்வோம். செய்திகளை நிறுத்த STOP என்று பதிலளிக்கவும்.",
     },
+    "reminder_confirm": {
+        "en": "Hi {name}, just checking in about your {brand} order. We're ready to go ahead once you confirm:",
+        "hinglish": "Namaste {name}, aapke {brand} order ke baare mein yaad dila rahe hain. Aapke confirm karte hi hum aage badhenge:",
+        "hi": "नमस्ते {name}, आपके {brand} ऑर्डर के बारे में याद दिला रहे हैं। आपकी पुष्टि मिलते ही हम आगे बढ़ेंगे:",
+        "ta": "வணக்கம் {name}, உங்கள் {brand} ஆர்டர் பற்றி நினைவூட்டுகிறோம். நீங்கள் உறுதிப்படுத்தியதும் தொடர்வோம்:",
+    },
     "already_done": {
         "en": "Your request is already confirmed. If you need anything else, our team is at {desk}.",
         "hinglish": "Aapki request pehle hi confirm ho chuki hai. Aur kuch chahiye toh hamari team {desk} par hai.",

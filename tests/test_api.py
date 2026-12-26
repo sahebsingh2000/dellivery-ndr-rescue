@@ -211,6 +211,7 @@ def test_voice_keypad_books_through_the_same_read_back(env):
     assert "2" in v["keys"] and v["voice"].endswith("-IN")
     r = api.post(f"/call/{token}/press", json={"digit": "2"}).json()
     assert r["keys"] == ["1", "2"] and not tms.reattempts_for(awb)       # read back first, nothing written
+    assert ("शाम" in r["menu"] or "evening" in r["menu"].lower())                        # the call says what 1 confirms (date, slot)
     r = api.post(f"/call/{token}/press", json={"digit": "1"}).json()
     assert r["done"] and len(tms.reattempts_for(awb)) == 1
     assert tms.reattempts_for(awb)[0]["body"]["slot"] == "evening"

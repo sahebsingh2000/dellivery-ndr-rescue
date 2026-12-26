@@ -204,6 +204,11 @@ def _call_view(db, conv) -> dict:
     done = conv.status in ("resolved", "opted_out", "handed_off", "closed")
     say, keys = voice.menu(lang, ship.reason_code, (ship.raw or {}).get("payment_mode", "COD") == "COD",
                            conv.status == "awaiting_confirm", tuple(brand["allowed_actions"]))
+    if conv.status == "awaiting_confirm" and not done:
+        from .agent import engine as _engine
+        said = _engine._readback(_engine.ConvState.from_dict(st), None)
+        if said:
+            say = f"{said} {say}"     # say what they are confirming before the keys
     return {"lang": lang, "voice": voice.VOICE_LANG.get(lang, "en-IN"), "done": done,
             "greeting": voice.s("greeting", lang, name=(ship.customer_name or "").split(" ")[0], brand=ship.brand),
             "menu": voice.s("bye", lang) if done else say, "keys": [] if done else keys}

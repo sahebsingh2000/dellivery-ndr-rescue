@@ -540,7 +540,7 @@ def _timers(now: datetime, stats: dict, respect_quiet: bool = True, only: str | 
             idle = now - last_bot
             ship = db.get(Shipment, conv.awb)
             if st.reminders == 0 and idle >= timedelta(minutes=config.REMINDER_AFTER_MIN) and not quiet:
-                res = engine.reminder(st, ndr_dict(ship))
+                res = engine.reminder(st, ndr_dict(ship), now)
                 _send(db, conv, res.replies)
                 _save_state(conv, res.state)
                 _event(db, conv, "reminder_sent", {})

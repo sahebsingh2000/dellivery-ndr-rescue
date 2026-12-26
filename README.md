@@ -61,7 +61,7 @@ Open http://localhost:8000. For the mock TMS, get a key with `curl -X POST local
 ## Tests and eval
 
 ```bash
-pytest -q                                   # 189 tests: parser, 95 unseen phrasings, engine edge cases, TMS client under failure, HTTP hooks, voice call, poller, webhook, lost-response read-back
+pytest -q                                   # 192 tests: parser, 95 unseen phrasings, engine edge cases, TMS client under failure, HTTP hooks, voice call, poller, webhook, lost-response read-back
 python -m eval.run_eval                     # the 300 sample conversations, 10% TMS 500s, 10% lost responses
 python -m eval.run_eval --fail-rate 0.6 --lost-rate 0.3 --no-dedupe   # a TMS that ignores Idempotency-Key
 ```
