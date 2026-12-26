@@ -6,6 +6,8 @@ Built for India AI Open Round 2 (Forward Deployed Engineer track). Discovery not
 
 ## Live demo
 
+**Live link:** https://dellivery-ndr-rescue-9oia.onrender.com (Render free plan, Singapore). The free instance sleeps when idle, so the first request after a quiet spell can take about a minute. It runs on SQLite with the mock LLM, so demo data resets when the instance restarts.
+
 - **Customer view:** open the home page, pick a failure reason and a language, and press **Start a demo chat**. Demo chats write to an in-process mock TMS, never the sandbox.
 - **Ops console:** `/login`
 
