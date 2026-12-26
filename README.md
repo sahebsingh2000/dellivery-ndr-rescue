@@ -78,7 +78,7 @@ The harness checks writes, not just labels: one re-attempt with the right date a
 2. On [Neon](https://neon.tech) create a free Postgres project and copy its connection string.
 3. On [Render](https://render.com) choose **New > Blueprint** and pick the repo; `render.yaml` sets the build and start commands.
 4. In the service's **Environment** tab set `DATABASE_URL` (Neon) and `TMS_BASE_URL` (the sandbox). For the LLM fallback set `LLM_PROVIDER=openai_compatible`, `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY`; leave `LLM_PROVIDER=mock` to run without a key.
-5. Add two repository secrets on GitHub, `APP_URL` and `CRON_TOKEN` (copy it from Render). The `tick` workflow then calls `/api/cron/tick` every 10 minutes, which keeps the free instance awake and runs reminders, desk hand-offs and outbox retries.
+5. The `tick` workflow pings `/healthz` every 10 minutes, which keeps the free instance awake. Add the repository secret `CRON_TOKEN` on GitHub (copy it from Render) and it also calls `/api/cron/tick`, which runs reminders, desk hand-offs and outbox retries. An optional `APP_URL` secret points it at another deployment.
 
 All variables are listed in [.env.example](.env.example). No secret is committed; keys live only in the host's environment settings.
 

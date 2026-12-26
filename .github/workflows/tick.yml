@@ -1,6 +1,8 @@
 # Keeps the free Render instance awake and runs the background tick
 # (reminders, desk hand-offs, outbox retries) every 10 minutes.
-# Needs two repository secrets: APP_URL (e.g. https://your-app.onrender.com) and CRON_TOKEN.
+# The wake-up ping to /healthz needs nothing. The tick needs the repository
+# secret CRON_TOKEN (copy it from Render's Environment tab). APP_URL is an
+# optional secret that overrides the live address below.
 name: tick
 on:
   schedule:
@@ -10,10 +12,12 @@ jobs:
   tick:
     runs-on: ubuntu-latest
     steps:
-      - name: Call /api/cron/tick
+      - name: Wake the app and call /api/cron/tick
         env:
           APP_URL: ${{ secrets.APP_URL }}
           CRON_TOKEN: ${{ secrets.CRON_TOKEN }}
         run: |
-          if [ -z "$APP_URL" ]; then echo "APP_URL not set, skipping"; exit 0; fi
-          curl -fsS --max-time 90 "$APP_URL/api/cron/tick?token=$CRON_TOKEN" || true
+          URL="${APP_URL:-https://dellivery-ndr-rescue-9oia.onrender.com}"
+          curl -sS -o /dev/null -w "healthz %{http_code}\n" --max-time 90 "$URL/healthz" || true
+          if [ -z "$CRON_TOKEN" ]; then echo "CRON_TOKEN not set, skipping tick"; exit 0; fi
+          curl -fsS --max-time 90 "$URL/api/cron/tick?token=$CRON_TOKEN" || true
