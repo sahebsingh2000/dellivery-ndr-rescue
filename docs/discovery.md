@@ -55,7 +55,7 @@ In scope for the 5-day pilot:
 - Poll the TMS NDR feed (the webhook drops events, per Karan) and start a chat for every new NDR.
 - A WhatsApp-style web chat as the customer channel.
 - Five outcomes the agent can close: re-attempt (today to 3 days ahead, no Sundays, morning/afternoon/evening), address update (house number, landmark, serviceable pincode), switch to prepaid (the TMS sends the payment link), RTO when the customer insists they don't want it, opt-out on STOP.
-- Confirm back before every write. One reminder if there's no reply, then hand to the desk.
+- Confirm back before every write. One reminder if there's no reply, then one automated voice call (keypad answers, same read-back), then hand to the desk.
 - Ops console with filters, conversation view, human takeover and metrics.
 - Per-brand config: tone, allowed actions, languages.
 
@@ -70,9 +70,9 @@ Out of scope (and why):
 
 | Risk | Mitigation |
 |---|---|
-| Double-booked re-attempt after a retried write whose response was lost | Every write sends a deterministic `Idempotency-Key` (shipment + action + payload hash) and the client re-reads the shipment before retrying |
+| Double-booked re-attempt after a retried write whose response was lost | Every write sends a deterministic `Idempotency-Key` (shipment + action + payload hash), and the client reads the shipment back before any retry; if it can't read it, it doesn't resend |
 | TMS rate limit (30/min) and 500s | One shared token bucket per API key, exponential backoff with jitter, a circuit breaker so a dead sandbox doesn't get hammered |
-| Webhook drops events | Polling is the source of truth; the webhook, if used, only triggers an early poll |
+| Webhook drops events | Polling is the source of truth; the webhook only starts a conversation sooner, and both paths skip an NDR already seen |
 | Customer data in third-party AI logs (legal) | Names, phone numbers, addresses and pincodes are masked before any text reaches the LLM and in application logs |
 | Agent promises a refund or discount | Outgoing messages pass a guard that blocks promise language; discount requests get a fixed, polite "I can't offer that" plus the real options |
 | Messaging after STOP | Opt-out is checked before every send, written to the TMS opt-out endpoint, and stored locally even if the TMS is down |
