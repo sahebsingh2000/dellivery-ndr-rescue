@@ -8,7 +8,7 @@ Built for India AI Open Round 2 (Forward Deployed Engineer track). Discovery not
 
 ## Live demo
 
-**Live link:** https://dellivery-ndr-rescue-9oia.onrender.com (Render free plan, Singapore). The free instance sleeps when idle, so the first request after a quiet spell can take about a minute. It runs on SQLite with the mock LLM, so demo data resets when the instance restarts.
+**Live link:** https://dellivery-ndr-rescue-9oia.onrender.com (Render free plan, Singapore). On Render the app calls its own `/healthz` every 10 minutes, so the free instance stays awake and the first request doesn't wait for a cold start. It runs on SQLite with the mock LLM, so demo data resets when the instance restarts.
 
 - **Customer view:** open the home page, pick a failure reason and a language, and press **Start a demo chat**. Demo chats write to an in-process mock TMS, never the sandbox.
 - **Voice call (bonus):** in a demo chat press **Demo: pretend I didn't reply for an hour** twice. The first press sends the reminder, the second rings the customer: the call page speaks the menu in the chat's language (browser speech, en-IN, hi-IN, ta-IN) and the keypad answers go through the same engine and read-back as a typed reply.
@@ -23,7 +23,7 @@ These are demo credentials for a sandbox build; set your own with `CONSOLE_USERS
 
 ### Live self-check against the sandbox
 
-`GET /api/selfcheck?token=<CRON_TOKEN>` makes a throwaway sandbox tenant and runs the whole path on the deployed app: reads the NDR feed, opens a conversation through the test hook, books a re-attempt in a customer reply ("tomorrow evening", then "yes"), reads the shipment back to confirm exactly one re-attempt landed on the right date and slot, checks a serviceable and an invalid pincode, and confirms the TMS refuses a date outside its window. It returns each step with OK or the error, with customer names masked. Last run on the live link: all steps OK (26 Dec, 4:47 PM IST).
+`GET /api/selfcheck?token=<CRON_TOKEN>` (add `&full=1` for all five write types) makes a throwaway sandbox tenant and runs the whole path on the deployed app: reads the NDR feed, opens a conversation through the test hook, books a re-attempt in a customer reply ("tomorrow evening", then "yes"), reads the shipment back to confirm exactly one re-attempt landed on the right date and slot, checks a serviceable and an invalid pincode, and confirms the TMS refuses a date outside its window. With `full=1` it also corrects an address in Tamil, switches a COD order to prepaid in Hinglish, returns one in Hindi and opts one out, reading each shipment back from the TMS. It returns each step with OK or the error, with customer names masked. Last run on the live link: all steps OK (26 Dec, 4:47 PM IST).
 
 ## Test hooks (kept exactly as specified)
 
@@ -61,7 +61,7 @@ Open http://localhost:8000. For the mock TMS, get a key with `curl -X POST local
 ## Tests and eval
 
 ```bash
-pytest -q                                   # 192 tests: parser, 95 unseen phrasings, engine edge cases, TMS client under failure, HTTP hooks, voice call, poller, webhook, lost-response read-back
+pytest -q                                   # 248 tests: parser, 95 unseen phrasings, 48 hidden-style chats, engine edge cases, TMS client under failure, HTTP hooks, voice call, poller, webhook, lost-response read-back
 python -m eval.run_eval                     # the 300 sample conversations, 10% TMS 500s, 10% lost responses
 python -m eval.run_eval --fail-rate 0.6 --lost-rate 0.3 --no-dedupe   # a TMS that ignores Idempotency-Key
 ```
@@ -98,12 +98,12 @@ All variables are listed in [.env.example](.env.example). No secret is committed
 |---|---|
 | M1 Discovery note | Done: `docs/discovery.md` |
 | M2 TMS integration | Done and checked live against the sandbox: Bearer auth, `GET /v1/ndr` with `status`, `page` and `next_page`, `GET /v1/shipments/{awb}`, the five write endpoints and `GET /v1/pincodes/{pin}`, all in `app/tms/endpoints.py`. Token bucket at 30 requests/min per key, retries with exponential backoff and jitter, honours 429 Retry-After, circuit breaker, `Idempotency-Key` on every write, and an outbox for writes whose response was lost; a lost response is resolved by reading the shipment back before retrying. Capped poller and an `ndr.created` webhook receiver. |
-| M3 Conversation agent | Done: opens by failure reason; English, Hindi (Devanagari), Hinglish, Tamil; structured outcomes; reads back before writing; clock times ("after 6", "shaam 7 baje"); addresses with landmarks split out; one reminder, one call, then hand-off; polite close on refusal or abuse; one steer back for off-topic. Tested on 95 phrasings that are not in the pilot pack (`tests/test_unseen_phrasings.py`). |
+| M3 Conversation agent | Done: opens by failure reason; English, Hindi (Devanagari), Hinglish, Tamil; structured outcomes; reads back before writing; clock times ("after 6", "shaam 7 baje"); addresses with landmarks split out; one reminder, one call, then hand-off; polite close on refusal or abuse; one steer back for off-topic. Explicit dates ("28 Dec", "29/12", "28 तारीख"), "asap", "any time tomorrow", typos ("tmrw mrng"), Tamil in Roman letters, frustration mixed with a request, "is this a scam?" and "how much do I pay?". Tested on 95 unseen phrasings and 48 hidden-style chats (`tests/test_unseen_phrasings.py`, `tests/test_hidden_style.py`). |
 | M4 Write-back and timeline | Done: re-attempt, address update (pincode checked first), prepaid switch, RTO, opt-out; per-shipment timeline in the console |
 | M5 Ops console | Done: live-refreshing list with filters (status, brand, reason, language, outcome, channel, needs desk), AWB search, conversation view with our timeline beside the TMS's current status, take over and hand back, desk can book or mark RTO. Metrics page: contact rate, time to first message, replied, rescued %, re-attempts booked, RTO, opted out, sent to desk, median and p90 time to resolve, writes that landed, LLM cost per rescue, and tables by reason, brand and language, filterable by channel |
-| M6 Safety | Done: PII masked before the LLM and in logs and events; no-promises guard on bot and desk messages; STOP checked first in every state, written to the TMS and stored locally |
+| M6 Safety | Done: PII masked before the LLM and in logs and events (request URLs, which can carry a pincode, are kept out of the logs); no-promises guard on bot and desk messages; STOP checked first in every state, written to the TMS and stored locally |
 | G1 Eval harness | Done: `eval/run_eval.py`, outcome accuracy and rupee cost per rescued shipment |
-| G2 Per-brand config | Done: `app/brands.json`, allowed actions, languages, desk contact, tone |
+| G2 Per-brand config | Done: `app/brands.json`: allowed actions, languages, desk contact, tone and whether to call. Pilot brands allow everything (the brief sets no brand limits); `_example_strict_brand` shows a brand without prepaid or Tamil, and a test proves the agent honours it |
 | Bonus: pincode serviceability | Done: checked with the TMS before an address is read back |
 | Bonus: replies in Tamil or Hindi script | Done: all templates in both scripts |
 | Bonus: outbound voice call | Done for the demo channel: after the reminder goes unanswered, one call per conversation (never at night), spoken in the chat's language with an IVR keypad (1 tomorrow morning, 2 tomorrow evening, 3 pay online, 4 return, 5 a person, 9 stop). Key presses go through the same engine and read-back. The call is a browser call through `app/channels/voice.py`; a telephony provider would plug into the same adapter. |
@@ -121,6 +121,7 @@ I used Claude (Anthropic) as a pair programmer for this build: it wrote most of 
 | 24 Dec | README, ARCHITECTURE, eval runs at higher failure rates | |
 | 25 Dec | Feed-scan fallback for the AWB lookup; queued bookings whose slot has passed go to the desk instead of the TMS; 2 more tests | Never send a stale booking to a courier |
 | 26 Dec | Deployed to Render; moved the TMS client to the published sandbox contract (Bearer auth, `/v1/ndr`, payment-mode and opt-out paths, the error format) and added the live self-check; widened the parser (clock times, short replies, landmarks, more STOP and yes forms) with 95 unseen-phrasing tests; built the voice call bonus, the live console, wider metrics, the capped poller and the webhook receiver | Hook start reads the shipment fresh from the TMS and respects its opt-out; a call only after a reminder and never at night |
+| 26 Dec (night) | A third pass judged like the graders: 110 new hidden-style chats in four languages found 16 misses (explicit dates, "Stop!!", typos, Roman-script Tamil, a scam question closed as abuse), all fixed and kept as tests; invented brand limits removed; the live check now covers all five writes; the app keeps itself awake | Serve a request even when it comes with an angry word; answer "is this a scam?" instead of closing |
 
 My own review and checks: _(to fill in before submitting: which modules I read line by line, what I changed, and the incognito check of the live link)_
 

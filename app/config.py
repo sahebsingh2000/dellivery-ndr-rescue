@@ -22,6 +22,8 @@ PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000")
 REMINDER_AFTER_MIN = int(os.getenv("REMINDER_AFTER_MIN", "60"))
 HANDOFF_AFTER_MIN = int(os.getenv("HANDOFF_AFTER_MIN", "60"))
 # Bonus: one outbound voice call between the reminder and the hand-off to the desk.
+# Keep a free host awake by calling our own /healthz every 10 minutes (on Render by default).
+SELF_PING_URL = os.getenv("SELF_PING_URL") or (os.getenv("PUBLIC_BASE_URL", "") if os.getenv("RENDER") else "")
 BACKGROUND_TICK_SECONDS = int(os.getenv("BACKGROUND_TICK_SECONDS", "120"))   # 0 turns the in-app ticker off
 VOICE_ENABLED = os.getenv("VOICE_ENABLED", "true").lower() == "true"
 QUIET_START_HOUR, QUIET_END_HOUR = 21, 8              # no reminders 9 PM to 8 AM IST

@@ -1,19 +1,55 @@
 {
   "_default": {
-    "allowed_actions": ["reattempt", "address_update", "prepaid", "rto", "opt_out"],
-    "languages": ["en", "hi", "hinglish", "ta"],
+    "allowed_actions": [
+      "reattempt",
+      "address_update",
+      "prepaid",
+      "rto",
+      "opt_out"
+    ],
+    "languages": [
+      "en",
+      "hi",
+      "hinglish",
+      "ta"
+    ],
     "desk_contact": "1800-200-1234",
     "tone": "friendly",
     "voice_call": true
   },
-  "Wakefit": {"tone": "formal"},
-  "Lenskart Lite": {"allowed_actions": ["reattempt", "address_update", "rto", "opt_out"], "tone": "formal"},
-  "boAt": {"tone": "friendly"},
-  "Bombay Shaving Co": {"tone": "formal"},
-  "Mamaearth": {"languages": ["en", "hi", "hinglish"]},
+  "Wakefit": {
+    "tone": "formal"
+  },
+  "Lenskart Lite": {
+    "tone": "formal"
+  },
+  "boAt": {
+    "tone": "friendly"
+  },
+  "Bombay Shaving Co": {
+    "tone": "formal"
+  },
+  "Mamaearth": {},
   "Plum": {},
   "Sugar Cosmetics": {},
   "Snitch": {},
   "Bewakoof": {},
-  "The Souled Store": {}
+  "The Souled Store": {},
+  "_example_strict_brand": {
+    "_note": "Example of a brand that forbids prepaid switches and Tamil, to show what the config can do. Real pilot brands allow every action and language unless they ask otherwise.",
+    "allowed_actions": [
+      "reattempt",
+      "address_update",
+      "rto",
+      "opt_out"
+    ],
+    "languages": [
+      "en",
+      "hi",
+      "hinglish"
+    ],
+    "tone": "formal",
+    "desk_contact": "1800-200-5678",
+    "voice_call": false
+  }
 }

@@ -22,6 +22,10 @@ _HINGLISH_WORDS = {
     "toh", "phir", "pehle", "maine", "mera", "meri", "abhi", "wapas", "le",
     "tum", "log", "bekaar", "pagal", "accha", "acha", "batao", "jeeta",
     "kab", "kaise", "hoon", "hu", "raha", "rahi", "baar", "dimaag", "khao",
+    "dunga", "dungi", "doonga", "karunga", "karungi", "karenge", "hoga", "hogi", "wala", "wali",
+    "aap", "aapka", "aapki", "mujhe", "yeh", "ye", "woh", "bhai", "yaar", "thoda", "jaldi",
+    "paise", "paisa", "kitne", "kitna", "bilkul", "matlab", "lekin", "aur", "tak", "baje",
+    "ji", "bhejiye", "aana", "aaiye", "dijiye", "kijiye", "chalega", "milega", "liya", "diya",
 }
 
 # Tamil written in Roman letters ("naalai saayankaalam vaanga"): answer in Tamil script.

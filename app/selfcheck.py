@@ -33,7 +33,7 @@ def _shape(v, depth: int = 0):
     return type(v).__name__
 
 
-def run() -> dict:
+def run(full: bool = False) -> dict:
     base = config.TMS_BASE_URL.rstrip("/")
     report: dict = {"tms_base_url": base, "steps": []}
 
@@ -54,10 +54,11 @@ def run() -> dict:
 
     client = services.tms_client(key)
     try:
-        r = client._request("GET", ep.PATHS["list_ndrs"], params={"status": "open", "page": 1, "per_page": 5})
+        r = client._request("GET", ep.PATHS["list_ndrs"], params={"status": "open", "page": 1, "per_page": 50})
         feed = r.json()
         items = feed.get("data") or []
         step("ndr_feed", items, envelope=sorted(feed.keys()) if isinstance(feed, dict) else type(feed).__name__,
+             page_size=len(items),
              item_shape=_shape(items[0]) if items else None, total=feed.get("total"))
     except services.TMSError as e:
         step("ndr_feed", False, error=e.kind, status=e.status, body=e.body)
@@ -110,6 +111,41 @@ def run() -> dict:
     except services.TMSError as e:
         step("tms_refuses_bad_date", e.kind == "client", status=e.status, body=e.body)
 
+    if full:
+        _other_writes(report, step, client, key, items, used={awb})
+
     report["seconds"] = round(time.time() - t0, 1)
     report["ok"] = all(s["ok"] for s in report["steps"])
     return report
+
+
+def _other_writes(report, step, client, key, items, used):
+    """?full=1: the other four write types, each in another language, each read back from the TMS."""
+    pin = "400013"
+    flows = [
+        ("address_update_ta", "ADDRESS_ISSUE", ["கதவு எண் 12, ரோஸ் அபார்ட்மெண்ட்ஸ், SBI ATM அருகில், " + pin, "ஆம்"],
+         lambda sh: str((sh.get("address") or {}).get("pincode")) == pin),
+        ("prepaid_hinglish", "COD_NOT_READY", ["online pay kar dunga", "haan"],
+         lambda sh: "PREPAID" in str(sh.get("status", "")).upper() or str(sh.get("payment_mode", "")).lower().startswith("prepaid")),
+        ("rto_hi", "CUSTOMER_REFUSED", ["मैंने यह ऑर्डर नहीं किया, मुझे नहीं चाहिए", "हाँ"],
+         lambda sh: str(sh.get("status", "")).upper().startswith("RTO")),
+        ("stop_en", None, ["STOP"], lambda sh: sh.get("opted_out") is True),
+    ]
+    for name, reason, turns, landed in flows:
+        n = next((x for x in items if x["awb"] not in used and (reason is None or x.get("reason_code") == reason)), None)
+        if not n:
+            step(name, False, note="no NDR with that reason on the first page")
+            continue
+        used.add(n["awb"])
+        known = [(n.get("customer") or {}).get("name", ""), (n.get("address") or {}).get("line1", "")]
+        try:
+            conv_id, first = services.eval_start(n["awb"], key)
+            replies = []
+            for text in turns:
+                replies += services.customer_message(conv_id, text)
+            sh = client.get_shipment(n["awb"])
+            step(name, landed(sh), said=turns, replies=[mask_pii(t, known) for t in replies],
+                 status=sh.get("status"), payment_mode=sh.get("payment_mode"), opted_out=sh.get("opted_out"),
+                 pincode=(sh.get("address") or {}).get("pincode"), timeline_events=len(sh.get("timeline") or []))
+        except services.TMSError as e:
+            step(name, False, error=e.kind, status=e.status, body=e.body)
