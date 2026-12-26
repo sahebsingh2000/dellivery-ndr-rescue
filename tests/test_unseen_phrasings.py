@@ -86,7 +86,7 @@ cases = [
  ("k", "yes", None, None),
  # off-topic
  ("what's the weather like?", "unknown", None, None),
- ("who is this?", "unknown", None, None),
+ ("who is this?", "trust_question", None, None),
  ("where is my order?", "unknown", None, None),
 ]
 

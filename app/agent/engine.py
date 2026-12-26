@@ -124,6 +124,30 @@ def start(ndr: dict, ctx: Ctx) -> Result:
 
 # ------------------------------------------------------------------ helpers
 
+def _offset_for_date(dm: tuple, now: datetime) -> int:
+    """(28, 12) or (28, None) -> days from today (negative if it has passed).
+    A day number without a month means this month, or next month if it has passed;
+    a month that is far behind us means next year (on 30 Dec, "2 Jan")."""
+    today = now.astimezone(dates.IST).date()
+    day, month = dm
+
+    def make(y, m):
+        try:
+            return date(y, m, day)
+        except ValueError:
+            return None
+    if month:
+        d = make(today.year, month)
+        if d and (today - d).days > 60:
+            d = make(today.year + 1, month)
+    else:
+        d = make(today.year, today.month)
+        if d is None or d < today:
+            y, m = (today.year + 1, 1) if today.month == 12 else (today.year, today.month + 1)
+            d = make(y, m)
+    return (d - today).days if d else 99
+
+
 def _propose_reattempt(st: ConvState, ndr: dict, ctx: Ctx) -> list:
     d = st.draft
     if d.get("night") and not d.get("slot"):
@@ -136,7 +160,29 @@ def _propose_reattempt(st: ConvState, ndr: dict, ctx: Ctx) -> list:
         return [t("ask_day", st.lang, slot=fmt_slot(slot, st.lang), last_day=_last_day(ctx.now, st.lang))]
     today = ctx.now.astimezone(dates.IST).date()
     if slot is None:
-        return [t("ask_slot", st.lang, date=fmt_date(today + timedelta(days=offset), st.lang))]
+        day = today + timedelta(days=offset)
+        if d.get("any_time"):
+            # "Any time tomorrow": take the first open slot that day, or the next day that has one.
+            first = dates.next_valid(ctx.now, after=day)
+            if first and (first[0] - today).days <= dates.MAX_DAYS_AHEAD:
+                d["day_offset"], d["slot"] = (first[0] - today).days, first[1]
+                return _propose_reattempt(st, ndr, ctx)
+        if offset < 0 or offset > dates.MAX_DAYS_AHEAD or day.weekday() == 6:
+            # Say the day is not possible before asking for a time on it.
+            first = dates.next_valid(ctx.now, after=day + timedelta(days=1) if 0 <= offset <= dates.MAX_DAYS_AHEAD else None)
+            if offset > dates.MAX_DAYS_AHEAD:
+                first = dates.check(offset, "morning", ctx.now).suggestion or first
+            if not first:
+                return _handoff(st, "no_valid_slot")
+            d["day_offset"] = (first[0] - today).days
+            key = "sunday_ask_slot" if day.weekday() == 6 and 0 <= offset <= dates.MAX_DAYS_AHEAD else "day_moved_ask_slot"
+            return [t(key, st.lang, date=fmt_date(first[0], st.lang), last_day=_last_day(ctx.now, st.lang))]
+        first = dates.next_valid(ctx.now, after=day)
+        if first and first[0] != day:
+            # Every slot on that day has already started (e.g. "today" late in the evening).
+            d["day_offset"] = (first[0] - today).days
+            return [t("today_over_ask_slot", st.lang, date=fmt_date(first[0], st.lang))]
+        return [t("ask_slot", st.lang, date=fmt_date(day, st.lang))]
     chk = dates.check(offset, slot, ctx.now)
     if chk.ok:
         st.pending = {"action": "reattempt", "date": chk.day.isoformat(), "slot": slot, "day_offset": offset}
@@ -237,6 +283,17 @@ def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
             return Result(st, [], events=events)
         st.status, st.outcome = "awaiting_reply", None   # they came back with a real request
 
+    if p.intent == "trust_question":
+        # Answer once, then back to the delivery. Never ask for an OTP or a password.
+        return Result(st, [t("genuine", st.lang, brand=ndr.get("brand", ""), awb=ndr.get("awb", ""))], events=events)
+    if p.intent == "amount_question":
+        out = [t("amount_due", st.lang, amount=ndr.get("cod_amount", ""))]
+        if st.status != "awaiting_confirm":
+            out.append(t("ask_day_and_slot", st.lang, last_day=_last_day(ctx.now, st.lang)))
+        return Result(st, out, events=events)
+    if p.intent == "already_received":
+        return Result(st, _handoff(st, "says_already_received"), events=events)
+
     if p.intent == "promise_ask":
         st.label, st.pending, st.status = "no_promise", None, "awaiting_reply"
         return Result(st, [t("promise_decline", st.lang)], events=events)
@@ -266,6 +323,8 @@ def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
         st.pending, st.status = None, "awaiting_reply"
 
     replies = _handle_request(st, p, ndr, ctx)
+    if p.extras.get("frustrated") and replies:
+        replies = [t("sorry_prefix", st.lang) + " " + replies[0]] + replies[1:]
     return Result(st, replies, events=events)
 
 
@@ -285,6 +344,15 @@ def _handle_request(st: ConvState, p: Parsed, ndr: dict, ctx: Ctx) -> list:
             st.draft["day_offset"] = dates.offset_for_weekday(p.weekday, ctx.now)
         if p.day_offset is not None:
             st.draft["day_offset"] = p.day_offset
+        if p.date:
+            st.draft["day_offset"] = _offset_for_date(p.date, ctx.now)
+        if p.any_time:
+            st.draft["any_time"] = True
+        if p.asap and st.draft.get("day_offset") is None and not st.draft.get("slot"):
+            first = dates.next_valid(ctx.now)
+            if first:
+                today = ctx.now.astimezone(dates.IST).date()
+                st.draft["day_offset"], st.draft["slot"] = (first[0] - today).days, first[1]
         if p.slot:
             st.draft["slot"] = p.slot
         if p.night and not p.slot:
@@ -319,6 +387,11 @@ def _handle_request(st: ConvState, p: Parsed, ndr: dict, ctx: Ctx) -> list:
         return [t("confirm_rto", st.lang)]
 
     if p.intent in ("yes", "want_delivery"):
+        # "ok" to "what time on Mon?" keeps the day we already have and asks only for what's missing.
+        if st.draft.get("kind") == "reattempt" and (st.draft.get("day_offset") is not None or st.draft.get("slot")):
+            return _propose_reattempt(st, ndr, ctx)
+        if st.draft.get("kind") == "address" and st.draft.get("line1"):
+            return _propose_address(st, ndr, ctx, Parsed("address"))
         if reason == "ADDRESS_ISSUE":
             st.draft = {"kind": "address"}
             return [t("intro_ADDRESS_ISSUE", st.lang, name=_first_name(ndr), brand=ndr.get("brand", ""), item=_item(ndr))]

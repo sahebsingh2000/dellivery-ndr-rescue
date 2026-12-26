@@ -22,8 +22,10 @@ STOP_PHRASES = [
     "no more messages", "no more texts", "stop these", "don't text", "dont text", "remove my number",
     "message mat bhejo", "msg mat bhejo",
     "मैसेज मत", "संदेश मत", "मैसेज बंद", "செய்தி அனுப்ப வேண்டாம்",
-    "மெசேஜ் அனுப்ப வேண்டாம்",
+    "மெசேஜ் அனுப்ப வேண்டாம்", "அனுப்ப வேண்டாம்", "anuppa vendam", "anupa vendam", "message vendam",
+    "msg vendam", "message anupathinga", "message anupatheenga",
 ]
+STOP_BARE = {"stop", "stop please", "please stop", "stop it", "stop now", "pls stop", "plz stop", "stop pls"}
 
 ABUSE = [
     "idiot", "stupid", "useless", "worst company", "go to hell", "shut up", "bloody",
@@ -77,16 +79,21 @@ YES = [
     "theek hai", "ha", "hanji", "hn",
     "haan", "han", "ha ji", "haanji", "ji", "sahi", "theek", "thik", "bilkul", "👍", "✅",
     "हाँ", "हां", "जी", "सही", "ठीक", "ஆம்", "சரி", "ஆமாம்", "சரியே",
+    "ஓகே", "ஓக்கே", "சரிங்க", "ஆமா", "ஆம்ங்க", "உறுதி",
+    "sari", "seri", "saringa", "aama", "aamaa", "aamam", "okay da",
 ]
 NO = [
     "no", "nope", "wrong", "not correct", "incorrect", "galat", "nahi", "nahin", "mat",
-    "नहीं", "गलत", "இல்லை", "தவறு",
+    "नहीं", "गलत", "இல்லை", "தவறு", "illa", "illai", "thappu",
 ]
 
 DAY_WORDS = [  # longest first so "day after tomorrow" beats "tomorrow"
     ("day after tomorrow", 2), ("நாளை மறுநாள்", 2),
     ("day after tmrw", 2), ("day after tmr", 2), ("overmorrow", 2),
     ("parso", 2), ("parson", 2), ("parsoo", 2), ("परसों", 2), ("நாளைமறுநாள்", 2),
+    ("naalai marunaal", 2), ("nalai marunal", 2), ("naalai marunal", 2),
+    ("naalaikku", 1), ("nalaikku", 1), ("naalaiku", 1), ("nalaiku", 1), ("naalai", 1), ("nalai", 1), ("naliku", 1),
+    ("innaikku", 0), ("inniki", 0), ("innikku", 0), ("innaiku", 0), ("indru", 0),
     ("tomorrow", 1), ("tmrw", 1), ("tmr", 1), ("kal", 1), ("कल", 1), ("நாளை", 1),
     ("today", 0), ("tonight", 0), ("aaj", 0), ("आज", 0), ("இன்று", 0), ("இன்னைக்கு", 0),
 ]
@@ -102,12 +109,15 @@ WEEKDAYS = [
 NEXT_WEEK = ["next week", "agle hafte", "अगले हफ्ते", "அடுத்த வாரம்"]
 SLOT_WORDS = [
     ("morning", "morning"), ("subah", "morning"), ("subha", "morning"), ("सुबह", "morning"),
-    ("காலை", "morning"),
+    ("காலை", "morning"), ("kaalai", "morning"), ("kalaila", "morning"), ("kaalaila", "morning"),
     ("afternoon", "afternoon"), ("noon", "afternoon"), ("lunch", "afternoon"),
     ("dopahar", "afternoon"), ("dopehar", "afternoon"), ("दोपहर", "afternoon"),
-    ("மதியம்", "afternoon"),
-    ("evening", "evening"), ("tonight", "evening"), ("shaam", "evening"), ("sham ", "evening"),
-    ("शाम", "evening"), ("மாலை", "evening"),
+    ("மதியம்", "afternoon"), ("madhiyam", "afternoon"), ("mathiyam", "afternoon"), ("madhiyanam", "afternoon"),
+    ("mrng", "morning"), ("mrning", "morning"), ("morng", "morning"), ("mornin", "morning"),
+    ("aftn", "afternoon"), ("afternon", "afternoon"), ("aftrnoon", "afternoon"),
+    ("evng", "evening"), ("evening", "evening"), ("evning", "evening"), ("eve", "evening"), ("tonight", "evening"), ("shaam", "evening"), ("sham ", "evening"),
+    ("शाम", "evening"), ("மாலை", "evening"), ("maalai", "evening"), ("saayankaalam", "evening"),
+    ("sayankalam", "evening"), ("saayangalam", "evening"), ("sayangalam", "evening"),
 ]
 NIGHT = ["night", "raat", "रात", "இரவு"]
 DELIVERY_VERBS = [
@@ -116,8 +126,16 @@ DELIVERY_VERBS = [
     "theek", "chahiye", "chalega", "bhejo", "bhejna", "bhejiye", "bhejdo", "bhej do", "bhej dena",
     "de jao", "dena", "aa jana", "aana", "aaiye", "aayiye", "lao", "laao", "dedo", "anytime",
     "any time", "whenever", "kabhi bhi", "भेज", "आ जाइए", "आइए", "लाइए", "चाहिए", "ठीक",
-    "வாருங்கள்", "அனுப்பு", "வேண்டும்", "கொண்டு வா", "சரி",
+    "வாருங்கள்", "அனுப்பு", "வேண்டும்", "கொண்டு வா", "சரி", "வாங்க", "கொடுங்க",
+    "vaanga", "vanga", "anuppunga", "kondu vaanga", "kudunga", "kodunga",
 ]
+ASAP = ["asap", "as soon as possible", "earliest", "first available", "soonest", "jaldi", "jitni jaldi",
+        "जल्दी", "जल्द से जल्द", "சீக்கிரம்", "seekiram", "sikiram"]
+ANY_TIME = ["anytime", "any time", "whenever", "kabhi bhi", "koi bhi time", "kisi bhi time", "किसी भी समय",
+            "कभी भी", "எப்போது வேண்டுமானாலும்", "எந்த நேரமும்", "epo venumnalum"]
+WEEKEND = ["weekend", "वीकेंड", "வார இறுதி"]
+MONTHS = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9,
+          "oct": 10, "nov": 11, "dec": 12, "दिसंबर": 12, "दिसम्बर": 12, "जनवरी": 1, "டிசம்பர்": 12, "ஜனவரி": 1}
 HUMAN = ["human", "agent", "real person", "a person", "talk to someone", "speak to someone", "call me", "customer care",
          "manager", "insaan", "kisi se baat", "call karo", "किसी से बात", "कॉल करो",
          "மனிதர்", "அழையுங்கள்"]
@@ -135,6 +153,9 @@ class Parsed:
     slot: str | None = None
     night: bool = False
     next_week: bool = False
+    date: tuple | None = None       # (day, month or None) from "28 Dec", "28th", "29/12"
+    asap: bool = False
+    any_time: bool = False
     line1: str | None = None
     landmark: str | None = None
     pincode: str | None = None
@@ -142,7 +163,17 @@ class Parsed:
     extras: dict = field(default_factory=dict)
 
 
+TRUST_Q = ["scam", "fraud", "fake", "genuine", "is this real", "real message", "who is this", "who are you",
+           "kaun ho", "asli hai", "fake hai", "kon ho", "कौन हो", "असली", "फर्जी", "யார் நீங்கள்", "போலி", "மோசடி"]
+AMOUNT_Q = ["how much", "kitne paise", "kitna dena", "kitna paisa", "kitne ka", "amount kitna", "what is the amount",
+            "how much to pay", "कितने पैसे", "कितना देना", "कितनी रकम", "எவ்வளவு"]
+ALREADY_GOT = ["already received", "already got it", "already delivered", "already have it", "received it already",
+               "got it already", "mil gaya", "mil chuka", "mil gya", "पहले ही मिल", "मिल गया", "கிடைத்துவிட்டது", "வந்துவிட்டது"]
+NEGATION = ["not ", "n't", "nahi", "nahin", "नहीं", "இல்லை", "never"]
+MILD_ABUSE_OK_WITH_REQUEST = True
+
 INTENTS = (
+    "trust_question", "amount_question", "already_received",
     "opt_out", "abuse", "promise_ask", "rto", "prepaid", "no_cash", "address", "reattempt",
     "want_delivery", "yes", "no", "human", "unknown",
 )
@@ -198,6 +229,32 @@ def find_day(t: str):
     m = re.search(r"in (\d) days?", t) or re.search(r"(\d) din (baad|mein)", t)
     if m:
         return int(m.group(1))
+    return None
+
+
+_MON = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|दिसंबर|दिसम्बर|जनवरी|டிசம்பர்|ஜனவரி)"
+
+
+def _mon(word: str) -> int:
+    w = word.lower()
+    return MONTHS.get(w[:3], MONTHS.get(w))
+
+
+def find_date(t: str):
+    """An explicit date: "28 Dec", "Dec 28", "28th", "29/12", "28 तारीख". Returns (day, month or None)."""
+    m = re.search(r"(?<!\d)(\d{1,2})\s*(?:st|nd|rd|th)?\s*(?:of\s+)?" + _MON + r"(?![a-z])", t)
+    if m:
+        return int(m.group(1)), _mon(m.group(2))
+    m = re.search(r"(?<![a-z])" + _MON + r"\s*(\d{1,2})(?:st|nd|rd|th)?(?!\d)", t)
+    if m:
+        return int(m.group(2)), _mon(m.group(1))
+    m = re.search(r"(?<![\d/])(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](?:\d{4}|\d{2}))?(?![\d/:])(?!\s*(?:am|pm|a\.m|p\.m|baje|bje|बजे|o'?clock))", t)
+    if m and 1 <= int(m.group(2)) <= 12:
+        return int(m.group(1)), int(m.group(2))
+    m = re.search(r"(?<!\d)(\d{1,2})\s*(?:st|nd|rd|th)(?![a-z])", t) or \
+        re.search(r"(?<!\d)(\d{1,2})\s*(?:tarikh|tareekh|tarik|तारीख|तारीख़|ஆம் தேதி|தேதி)", t)
+    if m:
+        return int(m.group(1)), None
     return None
 
 
@@ -285,6 +342,8 @@ def _strip_preamble(part: str) -> str:
         if sep in part:
             part = part.rsplit(sep, 1)[1]
     part = re.sub(r"^(it is|it's|its|my address is|address is|the address is|new address( is)?|full address( is)?|correct address( is)?)\s*[:\-]?\s*", "", part, flags=re.I)
+    # "deliver tomorrow evening to Flat 9" / "please send it to House 4"
+    part = re.sub(r"^.{0,40}?\b(deliver|send|bring|ship|bhej\w*)\b.{0,30}?\bto\s+", "", part, flags=re.I)
     return part.strip()
 
 
@@ -342,10 +401,28 @@ def parse(text: str) -> Parsed:
     if not t:
         return Parsed("unknown")
 
-    if t in STOP_EXACT or _has(t, STOP_PHRASES) or _STOP_BAND.search(t):
+    bare = re.sub(r"[^\w\s]", " ", t)
+    bare = re.sub(r"\s+", " ", bare).strip()
+    if t in STOP_EXACT or bare in STOP_BARE or _has(t, STOP_PHRASES) or _STOP_BAND.search(t):
         return Parsed("opt_out")
+    question = "?" in t or _has(t, QUESTION_WORDS) or t.startswith(("is this", "is it", "are you", "kya ye", "kya yeh"))
+    if _has(t, TRUST_Q) and (question or len(_tokens(t)) <= 4):
+        return Parsed("trust_question")
     if _has(t, ABUSE):
+        # Frustration plus a concrete request ("useless courier! deliver tomorrow morning"):
+        # serve the request. Abuse on its own gets the polite close.
+        rest = t
+        for w in sorted(ABUSE, key=len, reverse=True):
+            rest = rest.replace(w, " ")
+        r = parse(rest)
+        concrete = (r.intent == "reattempt" and (r.day_offset is not None or r.weekday is not None or r.slot or r.date)) \
+            or (r.intent == "address" and r.line1) or r.intent == "prepaid"
+        if concrete:
+            r.extras["frustrated"] = True
+            return r
         return Parsed("abuse")
+    if _has(t, ALREADY_GOT) and not any(n in t for n in NEGATION):
+        return Parsed("already_received")
     if _has(t, PROMISE_ASK):
         return Parsed("promise_ask")
 
@@ -369,17 +446,31 @@ def parse(text: str) -> Parsed:
 
     day = find_day(t)
     weekday = find_weekday(t)
+    date = find_date(t) if day is None and weekday is None else None
+    if date and re.search(r"\b(till|until|untill|upto|up to|tak|se pehle)\b[^\d]{0,12}" + str(date[0]), t):
+        date = None                        # "away till 5th Jan" says when not to come
+    if date and not 1 <= date[0] <= 31:
+        date = None
+    if weekday is None and day is None and not date and _has(t, WEEKEND):
+        weekday = 5                       # no Sunday deliveries, so a weekend means Saturday
+    asap = _has(t, ASAP)
+    any_time = _has(t, ANY_TIME)
     slot = find_slot(t)
     night = _has(t, NIGHT)
     nxt = _has(t, NEXT_WEEK)
     wants = _has(t, DELIVERY_VERBS)
     question = "?" in t or _has(t, QUESTION_WORDS)
     short = len(_tokens(t)) <= 5 and not question
-    if slot or night or ((day is not None or weekday is not None or nxt) and (wants or short)):
+    if slot or night or ((day is not None or weekday is not None or nxt or date) and (wants or short or date)) \
+            or (asap and not question):
         # A short reply that is just a day ("day after tomorrow", "kal") is an answer
         # to "which day?"; a long one needs a delivery word to count.
-        return Parsed("reattempt", day_offset=day, weekday=weekday, slot=slot, night=night, next_week=nxt)
+        return Parsed("reattempt", day_offset=day, weekday=weekday, slot=slot, night=night, next_week=nxt,
+                      date=date, asap=asap and day is None and weekday is None and not date and not slot,
+                      any_time=any_time)
 
+    if _has(t, AMOUNT_Q):
+        return Parsed("amount_question")
     if _has(t, NO_CASH):
         return Parsed("no_cash")
     if _has(t, HUMAN):

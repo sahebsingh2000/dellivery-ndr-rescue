@@ -24,6 +24,15 @@ _HINGLISH_WORDS = {
     "kab", "kaise", "hoon", "hu", "raha", "rahi", "baar", "dimaag", "khao",
 }
 
+# Tamil written in Roman letters ("naalai saayankaalam vaanga"): answer in Tamil script.
+_TANGLISH_WORDS = {
+    "naalai", "nalai", "naalaikku", "nalaikku", "naalaiku", "nalaiku", "indru", "inniki", "innaiku",
+    "innikku", "kaalai", "kalaila", "maalai", "saayankaalam", "sayankalam", "sayangalam", "madhiyam",
+    "mathiyam", "vaanga", "vanga", "anuppunga", "kudunga", "kodunga", "venam", "vendam", "illa",
+    "illai", "sari", "seri", "saringa", "aama", "aamaa", "enakku", "ungal", "panam", "veetla",
+    "veetil", "romba", "konjam", "seekiram", "marunaal",
+}
+
 _WORD = re.compile(r"[a-zA-Z']+")
 
 
@@ -39,6 +48,9 @@ def detect_language(text: str, fallback: str = "en") -> str:
     words = [w.lower() for w in _WORD.findall(text)]
     if not words:
         return fallback
+    ta_hits = sum(1 for w in words if w in _TANGLISH_WORDS)
+    if ta_hits >= 2 or (ta_hits == 1 and len(words) <= 2):
+        return "ta"
     hits = sum(1 for w in words if w in _HINGLISH_WORDS)
     # "do" and "le" are also English words, so require two hits, or one
     # hit in a very short message ("Haan", "sahi").

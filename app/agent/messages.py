@@ -242,6 +242,24 @@ T = {
         "hi": "माफ़ कीजिए, मैं छूट, रिफ़ंड या मुफ़्त डिलीवरी नहीं दे सकता। मैं नई डिलीवरी, ऑनलाइन भुगतान या ऑर्डर वापस भेजने में मदद कर सकता हूँ। आप क्या चाहेंगे?",
         "ta": "மன்னிக்கவும், தள்ளுபடி, ரீஃபண்ட் அல்லது இலவச டெலிவரி வழங்க முடியாது. புதிய டெலிவரி, ஆன்லைன் பேமெண்ட் அல்லது ஆர்டரை திருப்பி அனுப்புவதில் உதவ முடியும். எது வேண்டும்?",
     },
+    "genuine": {
+        "en": "Yes, this is a genuine message from Dellivery about your {brand} order (AWB {awb}). We will never ask for an OTP, PIN or password. Would you like us to deliver it again? Tell us a day and time.",
+        "hinglish": "Haan, yeh Dellivery ka asli message hai, aapke {brand} order (AWB {awb}) ke baare mein. Hum kabhi OTP, PIN ya password nahi maangte. Kya hum dobara bhejein? Din aur time bata dijiye.",
+        "hi": "हाँ, यह Dellivery का असली संदेश है, आपके {brand} ऑर्डर (AWB {awb}) के बारे में। हम कभी OTP, PIN या पासवर्ड नहीं माँगते। क्या हम दोबारा भेजें? दिन और समय बता दीजिए।",
+        "ta": "ஆம், இது உங்கள் {brand} ஆர்டர் (AWB {awb}) பற்றிய Dellivery-யின் உண்மையான செய்தி. நாங்கள் ஒருபோதும் OTP, PIN அல்லது கடவுச்சொல் கேட்க மாட்டோம். மீண்டும் அனுப்பலாமா? நாள் மற்றும் நேரம் சொல்லுங்கள்.",
+    },
+    "amount_due": {
+        "en": "The amount to pay on delivery is Rs {amount}. You can also pay it online if you prefer.",
+        "hinglish": "Delivery par Rs {amount} dene hain. Chahein toh online bhi pay kar sakte hain.",
+        "hi": "डिलीवरी पर Rs {amount} देने हैं। चाहें तो ऑनलाइन भी भुगतान कर सकते हैं।",
+        "ta": "டெலிவரியின் போது செலுத்த வேண்டியது Rs {amount}. விரும்பினால் ஆன்லைனிலும் செலுத்தலாம்.",
+    },
+    "sorry_prefix": {
+        "en": "Sorry for the trouble.",
+        "hinglish": "Pareshani ke liye maafi chahte hain.",
+        "hi": "परेशानी के लिए माफ़ी चाहते हैं।",
+        "ta": "சிரமத்திற்கு மன்னிக்கவும்.",
+    },
     "redirect": {
         "en": "I can only help with your {brand} delivery here. Would you like us to deliver it again? Tell us a day and time.",
         "hinglish": "Main yahan sirf aapki {brand} delivery mein madad kar sakta hoon. Kya hum dobara bhejein? Din aur time bata dijiye.",
@@ -265,6 +283,24 @@ T = {
         "hinglish": "Namaste {name}, aapke {brand} order ke baare mein yaad dila rahe hain. Din aur time bataiye, hum deliver kar denge. Message band karne ke liye STOP likhein.",
         "hi": "नमस्ते {name}, आपके {brand} ऑर्डर के बारे में याद दिला रहे हैं। दिन और समय बताइए, हम डिलीवर कर देंगे। संदेश बंद करने के लिए STOP लिखें।",
         "ta": "வணக்கம் {name}, உங்கள் {brand} ஆர்டர் பற்றி நினைவூட்டுகிறோம். நாள் மற்றும் நேரம் சொல்லுங்கள், டெலிவரி செய்வோம். செய்திகளை நிறுத்த STOP என்று பதிலளிக்கவும்.",
+    },
+    "sunday_ask_slot": {
+        "en": "We don't deliver on Sundays. The nearest day is {date}. What time suits you: morning, afternoon or evening?",
+        "hinglish": "Sunday ko delivery nahi hoti. Sabse paas ka din {date} hai. Kaunsa time theek rahega: subah, dopahar ya shaam?",
+        "hi": "रविवार को डिलीवरी नहीं होती। सबसे नज़दीकी दिन {date} है। कौन सा समय ठीक रहेगा: सुबह, दोपहर या शाम?",
+        "ta": "ஞாயிற்றுக்கிழமை டெலிவரி இல்லை. அடுத்த நாள் {date}. எந்த நேரம் வசதி: காலை, மதியம் அல்லது மாலை?",
+    },
+    "today_over_ask_slot": {
+        "en": "The courier can't come again that day, it's too late now. The nearest day is {date}. What time suits you: morning, afternoon or evening?",
+        "hinglish": "Us din ab courier nahi aa sakta, time nikal gaya hai. Sabse paas ka din {date} hai. Kaunsa time theek rahega: subah, dopahar ya shaam?",
+        "hi": "उस दिन अब कूरियर नहीं आ सकता, समय निकल चुका है। सबसे नज़दीकी दिन {date} है। कौन सा समय ठीक रहेगा: सुबह, दोपहर या शाम?",
+        "ta": "அன்று இனி கூரியர் வர முடியாது, நேரம் கடந்துவிட்டது. அருகிலுள்ள நாள் {date}. எந்த நேரம் வசதி: காலை, மதியம் அல்லது மாலை?",
+    },
+    "day_moved_ask_slot": {
+        "en": "We can deliver up to {last_day} (not Sunday). The nearest day we can do is {date}. What time suits you: morning, afternoon or evening?",
+        "hinglish": "Hum {last_day} tak deliver kar sakte hain (Sunday nahi). Sabse paas ka din {date} hai. Kaunsa time theek rahega: subah, dopahar ya shaam?",
+        "hi": "हम {last_day} तक डिलीवर कर सकते हैं (रविवार नहीं)। सबसे नज़दीकी दिन {date} है। कौन सा समय ठीक रहेगा: सुबह, दोपहर या शाम?",
+        "ta": "{last_day} வரை டெலிவரி செய்யலாம் (ஞாயிறு தவிர). அருகிலுள்ள நாள் {date}. எந்த நேரம் வசதி: காலை, மதியம் அல்லது மாலை?",
     },
     "reminder_confirm": {
         "en": "Hi {name}, just checking in about your {brand} order. We're ready to go ahead once you confirm:",
