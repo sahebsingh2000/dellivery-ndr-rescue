@@ -24,6 +24,9 @@ STOP_PHRASES = [
     "मैसेज मत", "संदेश मत", "मैसेज बंद", "செய்தி அனுப்ப வேண்டாம்",
     "மெசேஜ் அனுப்ப வேண்டாம்", "அனுப்ப வேண்டாம்", "anuppa vendam", "anupa vendam", "message vendam",
     "msg vendam", "message anupathinga", "message anupatheenga",
+    "remove me", "remove my number", "stop spamming", "spamming me", "don't contact", "dont contact",
+    "do not contact", "leave me alone", "band karo", "band kar do", "bhejna band", "भेजना बंद", "बंद करें",
+    "बंद करो", "बंद कीजिए", "अनुप्पाதீர்கள்", "அனுப்பாதீர்கள்", "அனுப்ப வேண்டாம்", "தொடர்பு கொள்ள வேண்டாம்",
 ]
 STOP_BARE = {"stop", "stop please", "please stop", "stop it", "stop now", "pls stop", "plz stop", "stop pls"}
 
@@ -50,12 +53,13 @@ RTO = [
     "dont need this", "not needed", "wrong order", "ordered by mistake", "by mistake",
     "galti se", "zarurat nahi", "zaroorat nahi", "jarurat nahi", "mat bhejo ye", "order hi nahi", "order nahi kiya", "nahi chahiye", "nahin chahiye",
     "wapas le jao", "wapas bhej", "nahi lena", "नहीं चाहिए", "ऑर्डर नहीं किया", "वापस ले",
-    "रद्द", "कैंसल", "नहीं लेना", "ज़रूरत नहीं", "जरूरत नहीं", "गलती से", "ஆர்டர் செய்யவில்லை", "ரத்து", "வேண்டாம்", "திருப்பி அனுப்",
+    "रद्द", "कैंसल", "नहीं लेना", "ज़रूरत नहीं", "जरूरत नहीं", "गलती से", "ஆர்டர் செய்யவில்லை", "ரத்து", "வேண்டாம்", "திருப்பி அனுப்", "தேவையில்லை", "தேவை இல்லை",
+    "venam", "vendam", "venda", "thirupi", "thiruppi", "theva illa", "thevai illai",
 ]
 
 PREPAID = [
     "pay online", "online pay", "online payment", "pay by upi", "upi", "payment link",
-    "pay link", "card se", "pay now", "prepaid", "gpay", "google pay", "phonepe", "paytm",
+    "pay link", "link to pay", "send me a link", "send a link", "pay via link", "pay by link", "card se", "pay now", "prepaid", "gpay", "google pay", "phonepe", "paytm",
     "online", "pay by card", "card payment", "net banking", "netbanking", "pay digitally",
     "ऑनलाइन", "यूपीआई", "பேமெண்ட் லிங்க்", "ஆன்லைன", "யுபிஐ",
 ]
@@ -67,9 +71,13 @@ NO_CASH = ["no cash", "did not have cash", "didn't have cash", "don't have cash"
 ADDRESS_HINT = [
     "address", "pincode", "pin code", "landmark", "house no", "house number", "flat",
     "ghar ka number", "पता", "पिनकोड", "मकान", "முகவரி", "பின்கோடு", "அடையாளம்",
+    "house ", "h.no", "h no", "h. no", "plot", "apartment", "apartments", "tower", "block ", "sector",
+    "floor", "street", "main road", "cross", "nagar", "colony", "layout", "society", "gali", "mohalla",
+    "makan", "वार्ड", "गली", "सेक्टर", "தெரு", "வீட்டு எண்", "கதவு எண்",
 ]
 LANDMARK_MARKERS_BEFORE = ["near ", "landmark ", "opposite ", "opp ", "behind ", "next to "]
-LANDMARK_MARKERS_AFTER = [" ke paas", " ke pass", " के पास", " के सामने", " அருகில்", " அருகே"]
+LANDMARK_MARKERS_AFTER = [" ke paas", " ke pass", " ke saamne", " ke samne", " ke peeche", " ke pichhe", " ke bagal",
+                          " के पास", " के सामने", " के पीछे", " அருகில்", " அருகே", " எதிரில்", " பின்புறம்"]
 PIN_WORDS = re.compile(r"(\bpincode\b|\bpin code\b|\bpin\b|पिनकोड|पिन|பின்கோடு)\s*[:\-]?\s*", re.I)
 
 YES = [
@@ -128,6 +136,8 @@ DELIVERY_VERBS = [
     "any time", "whenever", "kabhi bhi", "भेज", "आ जाइए", "आइए", "लाइए", "चाहिए", "ठीक",
     "வாருங்கள்", "அனுப்பு", "வேண்டும்", "கொண்டு வா", "சரி", "வாங்க", "கொடுங்க",
     "vaanga", "vanga", "anuppunga", "kondu vaanga", "kudunga", "kodunga",
+    "leave it", "drop it", "hand it", "give it to", "security", "guard", "neighbour", "neighbor", "watchman",
+    "reception", "chowkidar", "guard ko", "padosi",
 ]
 ASAP = ["asap", "as soon as possible", "earliest", "first available", "soonest", "jaldi", "jitni jaldi",
         "जल्दी", "जल्द से जल्द", "சீக்கிரம்", "seekiram", "sikiram"]
@@ -226,7 +236,9 @@ def find_day(t: str):
                 return off
         elif word in t:
             return off
-    m = re.search(r"in (\d) days?", t) or re.search(r"(\d) din (baad|mein)", t)
+    t2 = re.sub(r"\b(one|ek)\b", "1", re.sub(r"\b(two|do)\s+(days?|din)", r"2 \2", re.sub(r"\b(three|teen)\s+(days?|din)", r"3 \2", t)))
+    m = re.search(r"(?:in|after|within)\s+(\d)\s+days?", t2) or re.search(r"(\d)\s+days?\s+(?:later|after|from now)", t2) \
+        or re.search(r"(\d)\s+din\s+(baad|bad|mein|me)", t2) or re.search(r"(\d)\s+दिन\s+(बाद|में)", t2)
     if m:
         return int(m.group(1))
     return None
@@ -238,6 +250,10 @@ _MON = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?
 def _mon(word: str) -> int:
     w = word.lower()
     return MONTHS.get(w[:3], MONTHS.get(w))
+
+
+def slot_hint(t: str) -> bool:
+    return any(w in t for w, _ in SLOT_WORDS if len(w) > 3)
 
 
 def find_date(t: str):
@@ -288,7 +304,7 @@ def find_time_slot(t: str):
         h, mer = int(m.group(1)), (m.group(3) or "").replace(".", "")
         before = t[max(0, m.start() - 8):m.start()]
         after = t[m.end():m.end() + 10]
-        cue = bool(mer) or bool(re.search(r"(after|before|by|around|at|till|until|se|tak)\s*$", before)) \
+        cue = bool(mer) or bool(re.search(r"(after|before|by|around|at|till|until|se|tak|between|from)\s*$", before)) \
             or "baad" in after or "ke baad" in after or "pehle" in after
         if not cue or h > 12 or h == 0:
             continue
@@ -299,7 +315,11 @@ def find_time_slot(t: str):
         else:
             hh = h + 12 if 1 <= h <= 8 else h
         if re.search(r"(till|until|tak|before)\s*$", before) or "pehle" in after or "tak" in after[:5]:
-            continue      # "busy till 6" says when not to come
+            # "busy till 6" says when not to come, unless "after that" follows.
+            rest = t[m.end():]
+            if re.search(r"(uske|iske|us ke|is ke)\s*(baad|bad)|after that|then come|उसके बाद", rest):
+                found.append((True, hh))
+            continue
         pref = bool(re.search(r"after\s*$", before)) or "baad" in after
         found.append((pref, hh))
     if not found:
@@ -341,6 +361,7 @@ def _strip_preamble(part: str) -> str:
     for sep in [": ", ". ", "। ", "! "]:
         if sep in part:
             part = part.rsplit(sep, 1)[1]
+    part = re.sub(r"^((my |the )?address is (wrong|incorrect|incomplete)|wrong address|galat address)\W*\s*", "", part, flags=re.I)
     part = re.sub(r"^(it is|it's|its|my address is|address is|the address is|new address( is)?|full address( is)?|correct address( is)?)\s*[:\-]?\s*", "", part, flags=re.I)
     # "deliver tomorrow evening to Flat 9" / "please send it to House 4"
     part = re.sub(r"^.{0,40}?\b(deliver|send|bring|ship|bhej\w*)\b.{0,30}?\bto\s+", "", part, flags=re.I)
@@ -435,7 +456,9 @@ def parse(text: str) -> Parsed:
             return Parsed("address", line1=line1, landmark=landmark, pincode=pincode, bad_pincode=bad)
         # A bare pincode, e.g. a correction: "Sorry, it is 400021".
         return Parsed("address", pincode=pincode, bad_pincode=bad)
-    if (_has(t, ADDRESS_HINT) or has_landmark) and ("," in t or has_landmark):
+    if (_has(t, ADDRESS_HINT) or has_landmark) and ("," in t or has_landmark) \
+            and (re.search(r"\d", t) or has_landmark or _has(t, ["address", "पता", "முகவரி"])) \
+            and not (not re.search(r"\d", t) and (find_day(t) is not None or find_slot(t))):
         line1, landmark, _, _ = extract_address(text)
         return Parsed("address", line1=line1, landmark=landmark)
 
@@ -447,6 +470,8 @@ def parse(text: str) -> Parsed:
     day = find_day(t)
     weekday = find_weekday(t)
     date = find_date(t) if day is None and weekday is None else None
+    if date and _has(t, ADDRESS_HINT) and not slot_hint(t):
+        date = None                        # "2nd cross", "3rd floor" are addresses, not dates
     if date and re.search(r"\b(till|until|untill|upto|up to|tak|se pehle)\b[^\d]{0,12}" + str(date[0]), t):
         date = None                        # "away till 5th Jan" says when not to come
     if date and not 1 <= date[0] <= 31:

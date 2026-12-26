@@ -88,7 +88,8 @@ def _ctx(db, conv: Conversation, ship: Shipment) -> engine.Ctx:
         _event(db, conv, "pincode_checked", {"pincode": pin, "serviceable": ok})
         return ok
 
-    known = [ship.customer_name or "", ship.customer_phone or "", (ship.address or {}).get("line1", "")]
+    known = [ship.customer_name or "", *(ship.customer_name or "").split(), ship.customer_phone or "",
+             (ship.address or {}).get("line1", "")]
 
     def llm_read(text: str, lang: str):
         before = len(_llm.usage)

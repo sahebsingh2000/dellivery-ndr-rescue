@@ -113,6 +113,7 @@ def run(full: bool = False) -> dict:
 
     if full:
         _other_writes(report, step, client, key, items, used={awb})
+    _llm_check(step)
 
     report["seconds"] = round(time.time() - t0, 1)
     report["ok"] = all(s["ok"] for s in report["steps"])
@@ -149,3 +150,17 @@ def _other_writes(report, step, client, key, items, used):
                  pincode=(sh.get("address") or {}).get("pincode"), timeline_events=len(sh.get("timeline") or []))
         except services.TMSError as e:
             step(name, False, error=e.kind, status=e.status, body=e.body)
+
+
+def _llm_check(step):
+    """Is the LLM fallback set up, and does it answer? It reads only phrases the rules
+    can't, so this sends one made-up phrase with no customer data."""
+    reader = services._llm
+    if not reader.active:
+        step("llm_fallback", True, provider="mock", note="no LLM key set; the rules handle every message")
+        return
+    t0 = time.time()
+    p = reader("bhai main kal raat tak bahar hu, uske baad wale din shaam ko de jana", "hinglish")
+    step("llm_fallback", p is not None, provider=reader.provider, model=reader.model,
+         intent=getattr(p, "intent", None), day_offset=getattr(p, "day_offset", None), slot=getattr(p, "slot", None),
+         ms=int((time.time() - t0) * 1000), error=reader.last_error or None)
