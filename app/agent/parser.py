@@ -39,6 +39,14 @@ ABUSE = [
     "बेकार", "पागल", "हरामी", "कमीने", "बेवकूफ", "परेशान मत", "बकवास", "दिमाग मत", "பயனற்ற", "தொல்லை", "முட்டாள்",
 ]
 
+# "I don't understand what you want": we didn't get through. Wins over a mild word like
+# "bakwas" or "nonsense" said in the same breath, never over real insults.
+CONFUSED = ["samajh nahi", "samajh nhi", "samjha nahi", "samjhi nahi", "samajh me nahi", "samajh mein nahi",
+            "didn't understand", "didnt understand", "don't understand", "dont understand", "do not understand",
+            "not understanding", "what do you mean", "what does that mean", "confusing", "makes no sense",
+            "make no sense", "what are you saying", "kya bol rahe", "kya keh rahe", "kya matlab", "matlab kya",
+            "समझ नहीं", "क्या मतलब", "मतलब क्या", "புரியல", "புரியவில்லை", "என்ன சொல்றீங்க"]
+MILD = {"nonsense", "bakwas", "बकवास", "rubbish", "useless", "bekaar", "bekar", "बेकार", "damn", "pathetic"}
 PROMISE_ASK = [
     "discount", "% off", "percent off", "refund", "cashback", "cash back", "free delivery",
     "free shipping", "coupon", "compensation", "chhoot", "chhut", "chut do", "paisa wapas",
@@ -189,7 +197,7 @@ INTENTS = (
     "opt_out", "abuse", "promise_ask", "rto", "prepaid", "no_cash", "address", "reattempt",
     "want_delivery", "yes", "no", "human", "unknown",
     "greeting", "thanks", "where_parcel", "product_issue", "pickup", "courier_complaint", "call_first",
-    "time_question", "part_payment", "unsure", "later", "too_far", "phone_change", "address_why", "off_topic",
+    "time_question", "part_payment", "unsure", "later", "confused", "too_far", "phone_change", "address_why", "off_topic",
     "bot_question", "order_number", "why_failed", "item_question",
 )
 
@@ -595,6 +603,8 @@ def parse(text: str) -> Parsed:
     question = "?" in t or _has(t, QUESTION_WORDS) or t.startswith(("is this", "is it", "are you", "kya ye", "kya yeh"))
     if _has(t, TRUST_Q) and (question or len(_tokens(t)) <= 4):
         return Parsed("trust_question")
+    if _has(t, CONFUSED) and not _has(t, [w for w in ABUSE if w not in MILD]):
+        return Parsed("confused")
     if _has(t, ABUSE):
         # Frustration plus a concrete request ("useless courier! deliver tomorrow morning"):
         # serve the request. Abuse on its own gets the polite close.

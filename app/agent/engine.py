@@ -315,7 +315,7 @@ def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
     if p.intent == "address" and not re.search(r"[^\W\d_]", text) and (st.status == "resolved" or (
             ndr.get("reason_code") != "ADDRESS_ISSUE" and st.draft.get("kind") != "address")):
         p = Parsed("unknown")
-    if p.intent not in ("unknown", "off_topic"):
+    if p.intent not in ("unknown", "off_topic", "confused"):
         st.offtopic = 0          # two misses in a row go to a person; one good reply resets the count
 
     # ---- rules that apply in every state
@@ -399,6 +399,12 @@ def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
         if p.intent == "address_why":
             return Result(st, [side[p.intent]() + " " + t("ask_full_address", st.lang)], events=events)
         return Result(st, _join(side[p.intent](), _current_ask(st, ndr, ctx)), events=events)
+    if p.intent == "confused":
+        # We aren't getting through: say so, ask again plainly, and after a second miss a person takes it.
+        st.offtopic += 1
+        if st.offtopic >= 2:
+            return Result(st, _handoff(st, "could_not_understand"), events=events)
+        return Result(st, _join(t("confused", st.lang), _current_ask(st, ndr, ctx)), events=events)
     if p.intent == "time_question":
         note = "time_window_note" if st.status == "awaiting_confirm" and (st.pending or {}).get("action") == "reattempt" \
             else "slots_note"

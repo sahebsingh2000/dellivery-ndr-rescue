@@ -369,6 +369,12 @@ T = {
         "hi": "मैं यहाँ सिर्फ़ आपकी {brand} डिलीवरी में मदद कर सकता हूँ।",
         "ta": "இங்கே உங்கள் {brand} டெலிவரிக்கு மட்டுமே உதவ முடியும்.",
     },
+    "confused": {
+        "en": "Sorry, let me make it simpler. If you'd rather talk to a person, just say so.",
+        "hinglish": "Maaf kijiye, aasan karke poochta hoon. Kisi insaan se baat karni ho toh bas bata dijiye.",
+        "hi": "माफ़ कीजिए, आसान करके पूछता हूँ। किसी व्यक्ति से बात करनी हो तो बस बता दीजिए।",
+        "ta": "மன்னிக்கவும், எளிமையாகக் கேட்கிறேன். ஒருவரிடம் பேச வேண்டுமானால் சொல்லுங்கள்.",
+    },
     "unsure": {
         "en": "No problem, take your time.",
         "hinglish": "Koi baat nahi, aaram se bataiye.",

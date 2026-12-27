@@ -60,3 +60,18 @@ def test_an_llm_guess_never_books_a_return_or_a_payment():
         st = engine.on_message(st, first, n, ctx).state
         r = engine.on_message(st, "xyzzy", n, ctx)
         assert r.write is None and r.state.status == "awaiting_confirm"
+
+
+@pytest.mark.parametrize("text,reason", [("kya bakwas hai yaar samajh nahi aaya", "ADDRESS_ISSUE"),
+                                         ("what do you mean?", "CUSTOMER_NOT_REACHABLE"),
+                                         ("this is confusing", "COD_NOT_READY"), ("समझ नहीं आया", "CUSTOMER_REFUSED")])
+def test_not_understanding_us_is_not_abuse(text, reason):
+    st, out, writes = chat([text], reason=reason)
+    assert writes == [] and st.status == "awaiting_reply", out[-1]
+    st, out, writes = chat([text, text], reason=reason)
+    assert st.status == "handed_off"
+
+
+def test_real_insults_still_close_politely():
+    st, out, writes = chat(["You people are useless idiots, stop wasting my time"])
+    assert st.status == "closed" and writes == []
