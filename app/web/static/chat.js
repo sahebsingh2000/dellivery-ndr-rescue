@@ -11,6 +11,17 @@ function add(m) {
   box.appendChild(d);
   box.scrollTop = box.scrollHeight;
 }
+// Quick replies follow the conversation: ideas while we wait for an answer,
+// yes/no while a change waits for a yes, none once the chat is over.
+function chips(status) {
+  const ask = document.getElementById("chips-ask"), confirm = document.getElementById("chips-confirm"),
+        demo = document.getElementById("chips-demo");
+  const over = ["resolved", "opted_out", "closed", "handed_off"].includes(status);
+  ask.hidden = over || status === "awaiting_confirm" || status === "write_pending";
+  confirm.hidden = status !== "awaiting_confirm";
+  if (demo) demo.hidden = over || status === "write_pending";
+  document.getElementById("t").placeholder = status === "opted_out" ? "You won't get more messages" : "Type a message";
+}
 let busy = false, again = false;
 async function poll() {
   // One poll at a time: the timer and a send could otherwise both fetch the same
@@ -23,6 +34,7 @@ async function poll() {
       const j = await r.json();
       j.messages.forEach(m => { if (m.id > last) { add(m); last = m.id; } });
       document.getElementById("callbar").hidden = !j.ringing;
+      chips(j.status);
     }
   } finally {
     busy = false;

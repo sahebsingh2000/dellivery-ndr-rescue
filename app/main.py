@@ -12,6 +12,7 @@ import statistics
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
@@ -20,6 +21,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 from sqlalchemy import func, select
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from fastapi.exception_handlers import http_exception_handler
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import config, services
@@ -94,6 +97,8 @@ LABELS = {
     "unclear_confirmation": "unclear yes/no", "no_valid_slot": "no slot in range", "tms_rejected_write": "TMS refused the write",
     "write_expired": "TMS down past the slot", "says_already_received": "says already received",
     "taken_over": "taken over", "action_not_allowed_for_brand": "not allowed for this brand",
+    "sample": "Sample shift", "demo": "Demo chats", "eval": "Test hooks", "web": "Live (TMS feed)",
+    "open": "Still open", "address_update_then_reattempt": "Address fixed, re-attempt booked",
 }
 templates.env.filters["label"] = lambda v: LABELS.get(v, (v or "").replace("_", " "))
 
@@ -113,7 +118,19 @@ def _ago(d):
 
 templates.env.filters["ago"] = _ago
 
+
+@app.exception_handler(StarletteHTTPException)
+async def _friendly_404(request: Request, exc: StarletteHTTPException):
+    """A person who opens a dead link gets a page with a way back; API callers keep JSON."""
+    if exc.status_code == 404 and request.method == "GET" and "text/html" in request.headers.get("accept", "") \
+            and not request.url.path.startswith("/api/"):
+        return templates.TemplateResponse(request, "notfound.html", {"user": current_user(request),
+                                          "what": exc.detail if exc.detail != "Not Found" else "Page not found"},
+                                          status_code=404)
+    return await http_exception_handler(request, exc)
+
 DATA = BASE.parent / "data" / "ndr_events.jsonl"
+REPO_URL = "https://github.com/sahebsingh2000/dellivery-ndr-rescue"
 
 
 @app.get("/healthz")
@@ -315,9 +332,16 @@ def _sample_ndrs() -> list[dict]:
 
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
-    return templates.TemplateResponse(request, "home.html", {"reasons": [
+    return templates.TemplateResponse(request, "home.html", {"user": current_user(request), "reasons": [
         "CUSTOMER_NOT_REACHABLE", "ADDRESS_ISSUE", "FUTURE_DELIVERY_REQUESTED", "CUSTOMER_REFUSED", "COD_NOT_READY"],
-        "langs": ["en", "hi", "hinglish", "ta"]})
+        "reason_names": {"CUSTOMER_NOT_REACHABLE": "Courier couldn't reach the customer",
+                         "ADDRESS_ISSUE": "Courier couldn't find the address",
+                         "FUTURE_DELIVERY_REQUESTED": "Customer asked for a later day",
+                         "CUSTOMER_REFUSED": "Customer refused the parcel",
+                         "COD_NOT_READY": "Cash wasn't ready"},
+        "langs": ["en", "hi", "hinglish", "ta"],
+        "lang_names": {"en": "English", "hi": "Hindi (हिन्दी)", "hinglish": "Hinglish", "ta": "Tamil (தமிழ்)"},
+        "repo": REPO_URL})
 
 
 @app.post("/demo/start")
@@ -346,22 +370,31 @@ def current_user(request: Request) -> dict | None:
 def require_user(request: Request) -> dict:
     u = current_user(request)
     if not u:
-        raise HTTPException(303, headers={"Location": "/login"})
+        nxt = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+        raise HTTPException(303, headers={"Location": "/login" + (f"?next={quote(nxt)}" if nxt != "/console" else "")})
     return u
 
 
 @app.get("/login", response_class=HTMLResponse)
-def login_page(request: Request):
-    return templates.TemplateResponse(request, "login.html", {"error": None})
+def login_page(request: Request, next: str = ""):
+    if current_user(request):
+        return RedirectResponse(_safe_next(next), status_code=303)
+    return templates.TemplateResponse(request, "login.html", {"error": None, "next": _safe_next(next)})
+
+
+def _safe_next(nxt: str | None) -> str:
+    """Only send a fresh login back to a console page on this site."""
+    return nxt if nxt and nxt.startswith("/console") and "//" not in nxt and "\\" not in nxt else "/console"
 
 
 @app.post("/login")
-def login(request: Request, username: str = Form(...), password: str = Form(...)):
+def login(request: Request, username: str = Form(...), password: str = Form(...), next: str = Form("")):
     u = config.console_users().get(username)
     if not u or not secrets.compare_digest(u["password"], password):
-        return templates.TemplateResponse(request, "login.html", {"error": "Wrong username or password"}, status_code=401)
+        return templates.TemplateResponse(request, "login.html", {"error": "Wrong username or password",
+                                                                  "next": _safe_next(next)}, status_code=401)
     request.session["user"] = username
-    return RedirectResponse("/console", status_code=303)
+    return RedirectResponse(_safe_next(next), status_code=303)
 
 
 @app.get("/logout")

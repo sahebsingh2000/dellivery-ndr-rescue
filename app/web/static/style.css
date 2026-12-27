@@ -41,3 +41,23 @@ tr.rowlink{cursor:pointer}tr.rowlink:hover td{background:#f9fafb}.preview{color:
 header.top a.on{text-decoration:underline;opacity:1}
 @media(max-width:700px){.preview{display:none}}
 .card.banner{background:#fffbeb;border-color:#fcd34d}
+/* landing, login, nav (27 Dec polish) */
+[hidden]{display:none!important}
+header.top a.logo{display:flex;align-items:center;gap:8px;font-weight:700;opacity:1}header.top .dot{width:10px;height:10px;border-radius:50%;background:#34d399}
+header.top .who{opacity:.75;font-size:14px}
+.hero{display:grid;grid-template-columns:1.25fr 1fr;gap:28px;align-items:start;margin:12px 0 20px}
+.hero h1{font-size:32px;line-height:1.2;margin:4px 0 12px}.eyebrow{color:var(--brand);font-weight:600;font-size:13px;text-transform:uppercase;letter-spacing:.04em;margin:0}
+.lead{font-size:17px;color:#374151}.langs{display:flex;gap:8px;flex-wrap:wrap}.langs span{background:#e6f4ee;color:var(--brand);border-radius:999px;padding:3px 12px;font-size:14px}
+.card.try{border-top:4px solid var(--brand)}.card h2{font-size:17px;margin:0 0 10px}
+form.stack{display:flex;flex-direction:column;gap:12px}form.stack label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:#374151}
+button.big{padding:10px 14px;font-weight:600;font-size:15px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}.stats div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.stats b{display:block;font-size:26px;color:var(--brand)}.stats span{color:var(--muted);font-size:13px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.tries,.how{padding-left:18px;margin:0}.tries li,.how li{margin:6px 0;font-size:14px}
+table.logins td,table.logins th{padding:6px 8px}code{background:#f3f4f6;padding:1px 5px;border-radius:4px;font-size:13px}
+.foot{margin:8px 0 24px}.card.login{max-width:400px;margin:40px auto}
+@media(max-width:900px){.hero,.grid3{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}.hero h1{font-size:26px}}
+/* demo bar above the customer chat */
+.demobar{display:flex;gap:16px;align-items:center;justify-content:space-between;background:#1d2330;color:#cbd5e1;padding:8px 16px;font-size:13px}
+.demobar a{color:#fff;text-decoration:none}.chatwrap.withbar{height:calc(100vh - 36px)}
+@media(max-width:600px){.demobar span{display:none}}

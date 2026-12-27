@@ -1,5 +1,9 @@
-{% extends "base.html" %}{% block body %}
-<div class="card" style="max-width:380px;margin:40px auto"><h2>Ops console</h2>
+{% extends "base.html" %}{% block title %}Log in · Dellivery NDR Rescue{% endblock %}{% block body %}
+<div class="card login"><h2>Ops console</h2><p class="muted">For the NDR desk: every conversation, the queue waiting for a person, and the pilot metrics.</p>
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
-<form method="post" action="/login"><p><input name="username" placeholder="Username" required style="width:100%"></p>
-<p><input name="password" type="password" placeholder="Password" required style="width:100%"></p><button>Log in</button></form></div>{% endblock %}
+<form method="post" action="/login" class="stack"><input type="hidden" name="next" value="{{ next or '' }}">
+<label>Username<input name="username" autocomplete="username" required autofocus></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+<button class="big">Log in</button></form>
+<p class="muted small">Test logins for this sandbox build: <code>ritu</code> / <code>demo-ritu</code> (ops head) and <code>fatima</code> / <code>demo-fatima</code> (desk agent).</p>
+<p class="small"><a href="/">← Back to the demo</a></p></div>{% endblock %}

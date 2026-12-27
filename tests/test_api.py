@@ -275,3 +275,34 @@ def test_sample_day_fills_the_console_with_a_believable_shift(env):
     assert "Rescued" in html and "Time to resolve" in html and "sample" in html
     cid = sample[0].id
     assert api.get(f"/console/c/{cid}").status_code == 200
+
+
+def test_pages_a_judge_opens(env):
+    """Landing, login, demo chat, dead links and the console all render with plain labels and a way back."""
+    api, _, _ = env
+    home = api.get("/").text
+    assert "Courier couldn&#39;t find the address" in home or "Courier couldn't find the address" in home
+    assert "CUSTOMER_NOT_REACHABLE</option>" not in home and "demo-ritu" in home and "github.com/" in home
+    r = api.post("/demo/start", data={"reason": "ADDRESS_ISSUE", "lang": "hi"}, follow_redirects=False)
+    chat = api.get(r.headers["location"]).text
+    assert 'id="chips-confirm"' in chat and "Watch it in the ops console" in chat and "Demo home" in chat
+    # a dead chat link is a page with a way back, not raw JSON, for a browser
+    dead = api.get("/c/nope", headers={"accept": "text/html"})
+    assert dead.status_code == 404 and "Start a new demo chat" in dead.text
+    assert api.get("/c/nope/messages").headers["content-type"].startswith("application/json")
+    # a console link opened while logged out comes back to that page after login
+    r = api.get("/console/metrics", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/login?next=/console/metrics"
+    r = api.post("/login", data={"username": "fatima", "password": "demo-fatima", "next": "/console/metrics"},
+                 follow_redirects=False)
+    assert r.headers["location"] == "/console/metrics"
+    assert api.get("/login", follow_redirects=False).headers["location"] == "/console"
+    m = api.get("/console/metrics").text
+    assert "Pilot metrics" in m and "Demo chats" in m
+
+
+def test_login_never_redirects_off_site(env):
+    api, _, _ = env
+    for bad in ["https://evil.example", "//evil.example", "/\\evil.example", "/login", ""]:
+        r = api.post("/login", data={"username": "ritu", "password": "demo-ritu", "next": bad}, follow_redirects=False)
+        assert r.headers["location"] == "/console", bad

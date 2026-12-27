@@ -1,8 +1,8 @@
 {% extends "base.html" %}{% block body %}
-<h2 style="margin-bottom:4px">Pilot metrics</h2>
+<div class="pagehead"><div><h1>Pilot metrics</h1><p class="muted">How the pilot is doing against Ritu's four-week targets.</p></div><a class="btn ghost" href="/console">← Conversations</a></div>
 <form class="filters" method="get" action="/console/metrics" style="margin-bottom:12px">
 <select name="channel" onchange="this.form.submit()"><option value="">All channels</option>
-{% for c in m.channels %}<option {% if m.channel == c %}selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+{% for c in m.channels %}<option value="{{ c }}" {% if m.channel == c %}selected{% endif %}>{{ c|label }}</option>{% endfor %}</select>
 <span class="muted">Updates every 15 seconds. Pilot targets: RTO under 24%, re-attempt success over 70%, median time to resolve under 2 hours, cost per rescue under Rs 10.</span></form>
 <div class="kpis" id="live">
 <div class="kpi"><b>{{ m.conversations }}</b><span>NDR conversations</span></div>
@@ -23,10 +23,10 @@
 <div class="kpi"><b>{{ m.writes_pending }}</b><span>writes waiting for the TMS</span></div>
 </div>
 <div class="grid2" style="margin-top:16px">
-<div class="card"><h4 style="margin-top:0">Outcomes</h4><table>{% for k, v in m.outcomes.items() %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}</table></div>
+<div class="card"><h4 style="margin-top:0">Outcomes</h4><table>{% for k, v in m.outcomes.items() %}<tr><td>{{ k|label if k else "Still open" }}</td><td>{{ v }}</td></tr>{% endfor %}</table></div>
 {% for title, key in [("By failure reason", "by_reason"), ("By brand", "by_brand"), ("By language", "by_language")] %}
 <div class="card"><h4 style="margin-top:0">{{ title }}</h4><table><tr><th></th><th>Chats</th><th>Replied</th><th>Rescued</th><th>RTO</th><th>STOP</th><th>Desk</th></tr>
-{% for b, x in m[key].items() %}<tr><td>{{ b }}</td><td>{{ x.conversations }}</td><td>{{ x.replied }}</td><td>{{ x.rescued }} ({{ x.rescue_rate }}%)</td><td>{{ x.rto }}</td><td>{{ x.opt_out }}</td><td>{{ x.desk }}</td></tr>{% endfor %}</table></div>
+{% for b, x in m[key].items() %}<tr><td>{{ b|label if key != "by_brand" else b }}</td><td>{{ x.conversations }}</td><td>{{ x.replied }}</td><td>{{ x.rescued }} ({{ x.rescue_rate }}%)</td><td>{{ x.rto }}</td><td>{{ x.opt_out }}</td><td>{{ x.desk }}</td></tr>{% endfor %}</table></div>
 {% endfor %}
 </div>
 <p class="muted">Re-attempt success and the RTO rate come from the TMS after the courier's next run, so they lag these numbers by a day. Machine-readable: <a href="/api/metrics">/api/metrics</a>.</p>

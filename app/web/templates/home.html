@@ -1,12 +1,52 @@
 {% extends "base.html" %}{% block body %}
-<div class="card"><h2>Save failed deliveries on chat</h2>
-<p>When a cash-on-delivery attempt fails, this agent messages the customer within minutes, in English, Hindi, Hinglish or Tamil, fixes what can be fixed (a new slot, a corrected address, paying online) and writes the confirmed outcome back to the TMS. The NDR desk sees every chat and can take over.</p>
-<h3>Try it as a customer</h3>
-<form method="post" action="/demo/start" class="filters">
-<label>Failure reason <select name="reason">{% for r in reasons %}<option>{{ r }}</option>{% endfor %}</select></label>
-<label>First message language <select name="lang"><option value="auto">from TMS / English</option>{% for l in langs %}<option>{{ l }}</option>{% endfor %}</select></label>
-<button>Start a demo chat</button></form>
-<p class="muted">Demo chats use a sample shipment with a made-up phone number. Reply in any of the four languages, for example "kal shaam ko bhej do" or "STOP".</p>
-<p class="muted">To see what happens when a customer doesn't answer, press <b>Demo: pretend I didn't reply for an hour</b> in the chat. The first press sends the reminder; the second places a voice call that speaks a short menu in the chat's language and takes keypad answers.</p>
-<h3>Ops console</h3><p>Open the <a href="/login">ops console</a> to see every conversation, take one over and watch the metrics. Test logins are in the README.</p>
-</div>{% endblock %}
+<section class="hero">
+<div>
+<p class="eyebrow">Dellivery · NDR rescue pilot</p>
+<h1>Save failed cash-on-delivery attempts before they turn into returns</h1>
+<p class="lead">When a courier can't deliver, this agent messages the customer within minutes, in their language, fixes what can be fixed (a new slot, a corrected address, paying online), reads it back, and writes the confirmed outcome to the Dellivery TMS without ever double-booking. The NDR desk watches every chat live and can take any of them over.</p>
+<p class="langs"><span>English</span><span>हिन्दी</span><span>Hinglish</span><span>தமிழ்</span></p>
+</div>
+<div class="card try" id="try">
+<h2>Try it as a customer</h2>
+<form method="post" action="/demo/start" class="stack">
+<label>Why the delivery failed<select name="reason">{% for r in reasons %}<option value="{{ r }}">{{ reason_names[r] }}</option>{% endfor %}</select></label>
+<label>Language of the first message<select name="lang"><option value="auto">As the TMS has it (English)</option>{% for l in langs %}<option value="{{ l }}">{{ lang_names[l] }}</option>{% endfor %}</select></label>
+<button class="big">Start a demo chat →</button></form>
+<p class="muted small">Uses a sample shipment with a made-up phone number. Its writes go to an in-process test TMS, never the real sandbox.</p>
+</div>
+</section>
+
+<section class="stats">
+<div><b>300 / 300</b><span>sample conversations right end to end, outcome and TMS writes</span></div>
+<div><b>0</b><span>double bookings, even with the TMS failing 60% of calls and losing replies</span></div>
+<div><b>4</b><span>languages, with STOP honoured in every state</span></div>
+<div><b>≈ Rs 0.0003</b><span>LLM cost per rescued shipment, rules first</span></div>
+</section>
+
+<div class="grid3">
+<div class="card"><h2>Things to try in the chat</h2><ul class="tries">
+<li><b>"kal shaam ko bhej do"</b> books tomorrow evening after a read-back</li>
+<li><b>"Sunday morning"</b> is refused with the nearest valid day</li>
+<li>On an address issue, a pincode we don't serve is caught before anything is written</li>
+<li><b>"give me a discount"</b> gets a polite no, never a promise</li>
+<li><b>"STOP"</b> opts out at once, and nothing more is sent</li>
+<li><b>Demo: pretend I didn't reply for an hour</b>: once for the reminder, twice for a voice call with a keypad menu</li>
+</ul></div>
+<div class="card"><h2>For the NDR desk</h2>
+<p>The <a href="/login">ops console</a> shows every conversation with a live preview, the queue waiting for a person and why, the pilot metrics, and what the TMS says about each shipment right now. A person can take over, reply, book a re-attempt or mark a return.</p>
+<table class="logins"><tr><th>Test login</th><th>Password</th><th>Role</th></tr>
+<tr><td><code>ritu</code></td><td><code>demo-ritu</code></td><td>Ops head</td></tr>
+<tr><td><code>fatima</code></td><td><code>demo-fatima</code></td><td>Desk agent</td></tr></table>
+<p class="muted small">It opens on a sample shift of 60 pilot chats, and your demo chats appear beside it as you go.</p>
+<p><a class="btn" href="/login">Open the ops console</a></p></div>
+<div class="card"><h2>How it works</h2><ol class="how">
+<li>Polls the TMS NDR feed (and takes its webhook) and opens a chat per failed attempt.</li>
+<li>Reads each reply with rules first; a masked LLM call only when the rules can't, from a fixed list of intents.</li>
+<li>Checks the date rules and the pincode, then reads the change back and waits for a yes.</li>
+<li>Writes through an outbox with an idempotency key and a rate limit, and reads the shipment back after a lost reply.</li>
+<li>No reply: one reminder, one voice call, then the desk.</li>
+</ol>
+<p class="muted small">Every customer message comes from reviewed templates, so the LLM never writes to a customer.</p></div>
+</div>
+<p class="foot muted small">Built for India AI Open Round 2, Forward Deployed Engineer track. Code, tests and design notes: <a href="{{ repo }}">GitHub repository</a> · <a href="{{ repo }}/blob/main/ARCHITECTURE.md">architecture</a> · <a href="{{ repo }}/blob/main/docs/discovery.md">discovery note</a>.</p>
+{% endblock %}

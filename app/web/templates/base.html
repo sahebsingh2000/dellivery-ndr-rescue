@@ -1,9 +1,10 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{% block title %}Dellivery NDR Rescue{% endblock %}</title><link rel="stylesheet" href="/static/style.css"></head>
+<title>{% block title %}Dellivery NDR Rescue{% endblock %}</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"></head>
 <body>
-<header class="top"><b>Dellivery NDR Rescue</b>
-{% if user %}<a href="/console">Conversations</a><a href="/console/metrics">Metrics</a><span class="sp"></span><span>{{ user.name }} ({{ user.role }})</span><a href="/logout">Log out</a>
-{% else %}<span class="sp"></span><a href="/">Demo</a><a href="/login">Ops console</a>{% endif %}
+{% set path = request.url.path %}
+<header class="top"><a class="logo" href="/"><span class="dot"></span>Dellivery NDR Rescue</a>
+{% if user %}<a href="/console" class="{{ 'on' if path == '/console' or path.startswith('/console/c/') }}">Conversations</a><a href="/console/metrics" class="{{ 'on' if path.startswith('/console/metrics') }}">Metrics</a><a href="/">Demo chat</a><span class="sp"></span><span class="who">{{ user.name }} · {{ "Ops head" if user.role == "ops_head" else "Desk agent" if user.role == "desk" else user.role }}</span><a href="/logout">Log out</a>
+{% else %}<span class="sp"></span><a href="/" class="{{ 'on' if path == '/' }}">Demo</a><a href="/login" class="{{ 'on' if path == '/login' }}">Ops console</a>{% endif %}
 </header>
 <main>{% block body %}{% endblock %}</main>
 </body></html>

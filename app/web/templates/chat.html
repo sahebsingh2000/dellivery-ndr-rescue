@@ -1,12 +1,16 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dellivery chat</title><link rel="stylesheet" href="/static/style.css"></head>
-<body class="chat"><div class="chatwrap">
+<title>Dellivery chat</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"></head>
+<body class="chat">{% if conv.channel == "demo" %}<div class="demobar"><a href="/">← Demo home</a><span>Demo chat as the customer would see it</span><a href="/console/c/{{ conv.id }}" target="_blank">Watch it in the ops console ↗</a></div>{% endif %}
+<div class="chatwrap{{ ' withbar' if conv.channel == 'demo' }}">
 <div class="chathead"><b>Dellivery</b><small>about your {{ ship.brand }} order · {{ ship.awb }}</small></div>
 <a id="callbar" class="callbar" href="/call/{{ conv.token }}" hidden>📞 Dellivery is calling you. Tap to answer</a>
 <div id="msgs"></div>
-{% if ship.reason_code == "ADDRESS_ISSUE" %}<div class="chips"><button data-t="Flat 12B, Sunrise Apartments, near Big Bazaar, 400013">Send an address</button><button data-t="My address is correct, the courier didn't call">Address is correct</button><button data-t="पता सही है, कल शाम को भेज दो">पता सही है</button><button data-t="ஆம், சரி">ஆம், சரி</button><button data-t="STOP">STOP</button></div>
-{% else %}<div class="chips"><button data-t="Tomorrow morning">Tomorrow morning</button><button data-t="Kal shaam ko bhej do">Kal shaam ko bhej do</button><button data-t="नकद नहीं था, ऑनलाइन भुगतान कर सकता हूँ?">ऑनलाइन भुगतान</button><button data-t="ஆம், சரி">ஆம், சரி</button><button data-t="STOP">STOP</button></div>{% endif %}
-{% if conv.channel == "demo" %}<div class="chips"><button type="button" id="skip" class="skip">Demo: pretend I didn't reply for an hour</button></div>{% endif %}
+<div class="chips" id="chips-ask">{% if ship.reason_code == "ADDRESS_ISSUE" %}<button data-t="Flat 12B, Sunrise Apartments, near Big Bazaar, 400013">Send an address</button><button data-t="My address is correct, the courier didn't call">Address is correct</button><button data-t="पता सही है, कल शाम को भेज दो">पता सही है</button><button data-t="முகவரி சரி தான்">முகவரி சரி</button>
+{% elif ship.reason_code == "COD_NOT_READY" %}<button data-t="I don't have cash, can I pay online?">Pay online</button><button data-t="नकद नहीं था, ऑनलाइन भुगतान कर सकता हूँ?">ऑनलाइन भुगतान</button><button data-t="Cash will be ready tomorrow evening">Cash ready tomorrow</button>
+{% elif ship.reason_code == "CUSTOMER_REFUSED" %}<button data-t="I never ordered this">I never ordered this</button><button data-t="Sorry, please deliver tomorrow morning">Deliver tomorrow</button><button data-t="Kal shaam ko bhej do">Kal shaam ko bhej do</button>
+{% else %}<button data-t="Tomorrow morning">Tomorrow morning</button><button data-t="Kal shaam ko bhej do">Kal shaam ko bhej do</button><button data-t="नकद नहीं था, ऑनलाइन भुगतान कर सकता हूँ?">ऑनलाइन भुगतान</button>{% endif %}<button data-t="நாளை மாலை">நாளை மாலை</button><button data-t="STOP">STOP</button></div>
+<div class="chips" id="chips-confirm" hidden><button data-t="Yes, that's right">Yes, that's right</button><button data-t="Haan sahi hai">Haan sahi hai</button><button data-t="ஆம், சரி">ஆம், சரி</button><button data-t="No, change the time">No, change it</button><button data-t="STOP">STOP</button></div>
+{% if conv.channel == "demo" %}<div class="chips" id="chips-demo"><button type="button" id="skip" class="skip">Demo: pretend I didn't reply for an hour</button></div>{% endif %}
 <form class="composer" id="f"><input id="t" autocomplete="off" placeholder="Type a message"><button>Send</button></form>
 </div>
 <script>window.CHAT_TOKEN={{ conv.token|tojson }};</script><script src="/static/chat.js"></script></body></html>
