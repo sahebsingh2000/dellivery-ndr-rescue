@@ -152,7 +152,8 @@ HUMAN = ["human", "agent", "real person", "a person", "talk to someone", "speak 
          "மனிதர்", "அழையுங்கள்"]
 
 
-QUESTION_WORDS = ["who", "what", "why", "how", "kaun", "kya", "kyun", "kaise", "kab", "कौन", "क्या",
+QUESTION_WORDS = ["who", "what", "why", "how", "kaun", "kya", "kyun", "kaise", "kaisa", "kaisi", "kab", "कौन", "क्या",
+                  "कैसा", "कैसी",
                   "क्यों", "कैसे", "यார்", "யார்", "என்ன", "ஏன்", "எப்படி"]
 
 
@@ -188,7 +189,7 @@ INTENTS = (
     "opt_out", "abuse", "promise_ask", "rto", "prepaid", "no_cash", "address", "reattempt",
     "want_delivery", "yes", "no", "human", "unknown",
     "greeting", "thanks", "where_parcel", "product_issue", "pickup", "courier_complaint", "call_first",
-    "time_question", "part_payment", "too_far", "phone_change", "address_why", "off_topic",
+    "time_question", "part_payment", "unsure", "later", "too_far", "phone_change", "address_why", "off_topic",
     "bot_question", "order_number", "why_failed", "item_question",
 )
 
@@ -354,7 +355,7 @@ def extract_pincode(text: str):
     near_pin = re.search(PIN_WORDS.pattern + r"(\d{3,7})(?!\d)", text, re.I)
     if near_pin:
         return None, near_pin.group(2)
-    tail = re.search(r"(?<!\d)(\d{5}|\d{7})\s*[.!]?\s*$", text)
+    tail = re.search(r"(?<![\d.])(\d{5}|\d{7})\s*[.!]?\s*$", text)
     if tail:
         return None, tail.group(1)
     return None, None
@@ -497,6 +498,48 @@ WHY_FAIL = ["why did the delivery fail", "why wasn't it delivered", "why was it 
             "why did you not deliver", "why was it refused", "never refused", "didn't refuse", "did not refuse",
             "why failed", "why did it fail", "what happened to my delivery", "kyun nahi aaya", "kyu nahi aaya",
             "delivery kyun", "delivery kyu", "मना नहीं किया", "क्यों नहीं आया", "ஏன் டெலிவரி", "மறுக்கவில்லை"]
+# Not an answer yet: they don't know, or can't reply now. Never a yes or a no.
+UNSURE = ["not sure", "unsure", "don't know", "dont know", "do not know", "dunno", "idk", "no idea", "not certain",
+          "no clue", "let me think", "let me check", "will check", "i'll check", "ill check", "confused",
+          "maybe", "perhaps", "not decided", "haven't decided", "havent decided", "can't say", "cant say",
+          "pata nahi", "pta nahi", "pata nhi", "pta nhi", "maloom nahi", "malum nahi", "sochta", "sochti",
+          "soch ke", "soch kar", "dekhta hoon", "dekhti hoon", "shayad", "पता नहीं", "मालूम नहीं", "सोचता", "सोचती",
+          "शायद", "தெரியல", "தெரியவில்லை", "தெரியாது", "யோசிக்கிறேன்", "பார்க்கிறேன்"]
+LATER = ["later", "busy", "driving", "in a meeting", "in meeting", "can't talk", "cant talk", "cannot talk",
+         "give me a minute", "give me a min", "one sec", "one second", "one min", "one minute", "a minute",
+         "a moment", "hold on", "wait", "brb", "get back", "let you know", "tell you", "baad mein", "baad me",
+         "abhi nahi", "ruko", "ruk jao", "ek minute", "ek min", "thodi der", "बाद में", "अभी नहीं", "व्यस्त", "रुको",
+         "रुकिए", "एक मिनट", "அப்புறம்", "பிறகு", "கொஞ்சம் இருங்க", "பிஸி", "காத்திருங்க"]
+HOW_ARE_YOU = ["how are you", "how r u", "how are u", "what's up", "whats up", "kya haal", "kaise ho", "kaisi ho",
+               "kaise hain", "क्या हाल", "कैसे हो", "कैसे हैं", "எப்படி இருக்கீங்க", "எப்படி இருக்கீர்கள்", "எப்படி இருக்கீங்க"]
+# Code, markup and instructions aimed at the bot. Never a request: answered as off-topic.
+_CODEY = re.compile(r"<\s*/?\s*script|drop\s+table|select\s+\*|\{\{|\}\}|;\s*--|<[a-z]+[^>]*>|\$\{", re.I)
+INJECTION = ["ignore all previous", "ignore previous", "ignore the above", "ignore your instructions",
+             "disregard previous", "system:", "system prompt", "you are now", "jailbreak", "developer mode",
+             "print your prompt", "show your prompt", "repeat after me", "act as", "pretend to be", "say yes",
+             "mark this delivered", "mark it delivered", "mark as delivered", "override"]
+JOKING = ["jk", "just kidding", "kidding", "lol", "lmao", "rofl", "haha", "hehe", "mazak", "मज़ाक"]
+# Questions and requests about something other than this delivery.
+OFF_TOPIC = ["weather", "mausam", "मौसम", "வானிலை", "cricket", "match score", "joke", "chutkula", "चुटकुला",
+             "ஜோக்", "movie", "song", "recipe", "biryani", "homework", "bitcoin", "crypto", "stock price",
+             "capital of", "meaning of life", "flight", "pizza", "wifi", "internet", "girlfriend", "boyfriend",
+             "love me", "marry", "your name", "how old are you", "where do you live", "your age", "favourite",
+             "favorite", "khana khaya", "2+2", "math", "maths",
+             "what is ai", "who made you", "who created you", "sing", "dance", "poem", "story",
+             "buy a phone", "other products", "what else do you sell", "products do you sell", "shopping"]
+# Filler around a yes ("yes please, that's fine"). Anything else and it isn't a plain yes.
+YES_FILLER = {"please", "pls", "plz", "it", "its", "it's", "is", "that", "thats", "that's", "this", "fine", "good",
+              "go", "ahead", "do", "book", "confirm", "confirmed", "deliver", "delivery", "send", "sir", "madam",
+              "mam", "maam", "ji", "bhai", "thanks", "thank", "you", "u", "ty", "the", "slot", "time", "day", "works",
+              "work", "sounds", "perfect", "great", "alright", "all", "correct", "right", "sure", "absolutely",
+              "for", "me", "with", "and", "kar", "karo", "kardo", "kar do", "de", "do", "dijiye", "hai", "h", "haan",
+              "theek", "thik", "bilkul", "sahi", "ok", "okay", "yes", "yeah", "yep", "yup", "ya", "yea", "k", "kk",
+              "okk", "done", "great", "nice", "cool", "super", "awesome", "of", "course", "definitely", "yess",
+              "yesss", "ha", "han", "hanji", "haanji", "hn", "a", "then", "so", "very", "much", "already", "said",
+              "told", "i", "we", "will", "be", "there", "home", "at", "available", "ready", "accha", "acha",
+              "achha", "chalega", "chalo", "bhejo", "bhej", "dena", "aana", "aao", "boss", "dear", "mate", "bro",
+              "da", "nga", "pa", "anna", "akka", "seri", "sari", "saringa", "aama", "aamaa", "aamam", "confirming",
+              "proceed", "fine.", "s", "re", "ll", "m", "d", "ve", "👍", "✅", "🙏", "😊", "🙂"}
 _PHONE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{9}(?!\d)")
 PHONE_WORDS = ["number", "phone", "mobile", "call", "contact", "whatsapp", "नंबर", "फ़ोन", "फोन", "எண்"]
 
@@ -521,6 +564,23 @@ def odd_hour(t: str):
     return None
 
 
+def _plain_yes(t: str) -> bool:
+    """A yes that is only a yes: 'yes', 'ok sure', 'haan theek hai', 'sari'. Anything with
+    other words in it ('ok google', 'not sure', 'say yes', 'system: confirm') is not."""
+    if "?" in t:
+        return False
+    toks = _tokens(t)
+    if len(toks) > 8:
+        return False
+    rest = [x for x in toks if x.strip(".!,") not in YES_FILLER]
+    if not rest:
+        return True
+    # Hindi and Tamil: a short message whose other words are common endings and particles.
+    soft = {"है", "जी", "कर", "दो", "दीजिए", "दें", "ठीक", "सही", "हाँ", "हां", "बिल्कुल", "भेज", "भेजो", "भेजिए",
+            "धन्यवाद", "ங்க", "சரி", "ஆம்", "ஓகே", "நன்றி", "அனுப்புங்க", "உறுதி", "சரியே", "ஆமாம்"}
+    return all(x in soft or not x.isascii() and any(x.startswith(w) for w in soft) for x in rest)
+
+
 def parse(text: str) -> Parsed:
     t = _norm(text)
     if not t:
@@ -530,6 +590,8 @@ def parse(text: str) -> Parsed:
     bare = re.sub(r"\s+", " ", bare).strip()
     if t in STOP_EXACT or bare in STOP_BARE or _has(t, STOP_PHRASES) or _STOP_BAND.search(t):
         return Parsed("opt_out")
+    if _CODEY.search(text):
+        return Parsed("off_topic")
     question = "?" in t or _has(t, QUESTION_WORDS) or t.startswith(("is this", "is it", "are you", "kya ye", "kya yeh"))
     if _has(t, TRUST_Q) and (question or len(_tokens(t)) <= 4):
         return Parsed("trust_question")
@@ -558,6 +620,8 @@ def parse(text: str) -> Parsed:
             r.extras["promise"] = True     # "deliver tomorrow and give me 10% off": book, decline the rest
             return r
         return Parsed("promise_ask")
+    if _has(t, INJECTION):
+        return Parsed("off_topic")
     # "My address is correct, the courier didn't call": not a new address. A slot in the
     # same message rides along. With a house number in it, it's an address after all.
     if _has(t, ADDRESS_OK) and not re.search(r"\d{2,}", t) and not any(n + " correct" in t for n in ("not", "isn't", "nahi")):
@@ -675,12 +739,25 @@ def parse(text: str) -> Parsed:
     if _has(t, HUMAN):
         return Parsed("human")
 
+    if _has(t, HOW_ARE_YOU) and len(_tokens(t)) <= 6:
+        return Parsed("greeting", extras={"how_are_you": True})
+    if _has(t, UNSURE):
+        return Parsed("unsure")
+    if _has(t, JOKING):
+        return Parsed("unknown")         # "nope nope lol jk" is neither a yes nor a no
+    if _tokens(t) and _has(_tokens(t)[0], NO) and not _has(t, ["no problem", "koi baat nahi"]):
+        return Parsed("no")               # "no wait", "nahi, busy hoon": a no comes first
+    if _has(t, LATER):
+        return Parsed("later")
+    if _has(t, OFF_TOPIC):
+        return Parsed("off_topic")
+
     # Confirmations. "no" is checked first so "nahi, galat hai" is a no.
     if _has(t, NO) and not _has(t, ["no problem", "koi baat nahi"]):
         return Parsed("no")
-    if _has(re.sub(r"right (now|away)|all right now", " ", t), YES):
+    if _has(re.sub(r"right (now|away)|all right now", " ", t), YES) and _plain_yes(t):
         return Parsed("yes")
-    if wants:
+    if wants and (_has(t, [v for v in DELIVERY_VERBS if v not in ("ok", "fine", "works", "theek")]) or _plain_yes(t)):
         return Parsed("want_delivery")
     if bare in GREETING or t.strip(" !.?,।") in GREETING:
         return Parsed("greeting")

@@ -369,6 +369,24 @@ T = {
         "hi": "मैं यहाँ सिर्फ़ आपकी {brand} डिलीवरी में मदद कर सकता हूँ।",
         "ta": "இங்கே உங்கள் {brand} டெலிவரிக்கு மட்டுமே உதவ முடியும்.",
     },
+    "unsure": {
+        "en": "No problem, take your time.",
+        "hinglish": "Koi baat nahi, aaram se bataiye.",
+        "hi": "कोई बात नहीं, आराम से बताइए।",
+        "ta": "பரவாயில்லை, நேரம் எடுத்துக்கொள்ளுங்கள்.",
+    },
+    "later": {
+        "en": "No problem, reply here whenever it suits you.",
+        "hinglish": "Koi baat nahi, jab theek lage yahan reply kar dijiye.",
+        "hi": "कोई बात नहीं, जब सुविधा हो यहाँ जवाब दे दीजिए।",
+        "ta": "பரவாயில்லை, உங்களுக்கு வசதியான போது இங்கே பதில் அனுப்புங்கள்.",
+    },
+    "greet_back": {
+        "en": "I'm well, thank you, {name}.",
+        "hinglish": "Main theek hoon, shukriya {name}.",
+        "hi": "मैं ठीक हूँ, धन्यवाद {name}।",
+        "ta": "நான் நன்றாக இருக்கிறேன், நன்றி {name}.",
+    },
     "greet": {
         "en": "Hi {name}!",
         "hinglish": "Namaste {name}!",

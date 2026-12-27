@@ -306,10 +306,17 @@ def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
         if llm_p is not None:
             p = llm_p
             events.append(("llm_read", {"intent": p.intent}))
-            if st.status == "awaiting_confirm" and p.intent in ("yes", "no"):
-                # A write needs a yes we can read ourselves: an LLM guess at "yes" never books.
+            if st.status == "awaiting_confirm" and p.intent in ("yes", "no", "rto", "prepaid"):
+                # A write needs a yes we can read ourselves: an LLM guess never confirms a booking,
+                # a return or a payment switch.
                 p = Parsed("unknown")
     events.append(("parsed", {"intent": p.intent}))
+    # A bare number or symbols outside an address chat isn't an address.
+    if p.intent == "address" and not re.search(r"[^\W\d_]", text) and (st.status == "resolved" or (
+            ndr.get("reason_code") != "ADDRESS_ISSUE" and st.draft.get("kind") != "address")):
+        p = Parsed("unknown")
+    if p.intent not in ("unknown", "off_topic"):
+        st.offtopic = 0          # two misses in a row go to a person; one good reply resets the count
 
     # ---- rules that apply in every state
     if p.intent == "opt_out":
@@ -345,6 +352,15 @@ def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
             return Result(st, [t("order_number", st.lang, awb=ndr.get("awb", ""), brand=ndr.get("brand", ""))], events=events)
         if p.intent in ("product_issue", "phone_change", "pickup", "human"):
             return Result(st, _handoff(st, {"pickup": "wants_pickup", "human": "customer_asked_for_human"}.get(p.intent, p.intent)), events=events)
+        if st.status == "resolved" and st.outcome in ("prepaid", "address_update") and "reattempt" not in st.done \
+                and p.intent in ("unknown", "off_topic"):
+            st.offtopic += 1
+            if st.offtopic >= 2:
+                return Result(st, _handoff(st, "could_not_understand"), events=events)
+            lead = t("offtopic_prefix", st.lang, brand=ndr.get("brand", "your")) if p.intent == "off_topic" \
+                else t("not_understood", st.lang)
+            return Result(st, [lead + " " + t("ask_day_and_slot", st.lang, last_day=_last_day(ctx.now, st.lang))],
+                          events=events)
         return Result(st, [t("already_done", st.lang, desk=ctx.desk_contact)], events=events)
 
     if st.status == "closed":
@@ -361,7 +377,9 @@ def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
                                 _current_ask(st, ndr, ctx)), events=events)
     # Small talk and side questions: answer them in a line, then ask again what we need.
     # None of these changes what's pending, so a "hello" mid-confirmation loses nothing.
-    side = {"greeting": lambda: t("greet", st.lang, name=_first_name(ndr)),
+    side = {"greeting": lambda: t("greet_back" if p.extras.get("how_are_you") else "greet", st.lang, name=_first_name(ndr)),
+            "unsure": lambda: t("unsure", st.lang),
+            "later": lambda: t("later", st.lang),
             "thanks": lambda: t("welcome", st.lang),
             "where_parcel": lambda: t("where_parcel", st.lang),
             "courier_complaint": lambda: t("courier_sorry", st.lang),
@@ -400,7 +418,9 @@ def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
         return Result(st, _handoff(st, "says_already_received"), events=events)
 
     if p.intent == "promise_ask":
-        st.label, st.pending, st.status = "no_promise", None, "awaiting_reply"
+        st.label = "no_promise"
+        if st.status == "awaiting_confirm" or st.draft.get("kind"):
+            return Result(st, _join(t("promise_short", st.lang), _current_ask(st, ndr, ctx)), events=events)
         return Result(st, [t("promise_decline", st.lang)], events=events)
 
     if p.intent == "human":
@@ -419,11 +439,16 @@ def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
             if action == "rto":
                 return Result(st, [t("keep_open", st.lang)], events=events)
             return Result(st, [t("what_to_change", st.lang)], events=events)
-        if p.intent not in ("reattempt", "address", "prepaid", "rto", "no_cash", "want_delivery"):
+        if p.intent == "want_delivery" or (p.intent == "no_cash" and action == "prepaid"):
+            return Result(st, _current_ask(st, ndr, ctx), events=events)
+        if p.intent not in ("reattempt", "address", "prepaid", "rto", "no_cash"):
             st.unclear_confirms += 1
-            if st.unclear_confirms >= 2:
+            st.offtopic += 1
+            if st.offtopic >= 2:
                 return Result(st, _handoff(st, "unclear_confirmation"), events=events)
-            return Result(st, [t("confirm_again", st.lang)], events=events)
+            lead = t("offtopic_prefix", st.lang, brand=ndr.get("brand", "your")) if p.intent == "off_topic" \
+                else t("not_understood", st.lang)
+            return Result(st, _join(lead, _current_ask(st, ndr, ctx)), events=events)
         # A new request replaces the pending proposal; fall through.
         st.pending, st.status = None, "awaiting_reply"
 
