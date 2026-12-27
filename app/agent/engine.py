@@ -55,6 +55,7 @@ class ConvState:
     done: list = field(default_factory=list)  # actions the TMS has confirmed in this chat
     last_reply: str = ""                # to notice the same question going round in circles
     repeats: int = 0
+    too_far: int = 0
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -156,6 +157,8 @@ def _offset_for_date(dm: tuple, now: datetime) -> int:
 
 def _propose_reattempt(st: ConvState, ndr: dict, ctx: Ctx) -> list:
     d = st.draft
+    if d.pop("too_early", None) and not d.get("slot"):
+        return [t("too_early", st.lang)]
     if d.get("night") and not d.get("slot"):
         d.pop("night", None)
         return [t("night_not_possible", st.lang)]
@@ -224,6 +227,8 @@ def _propose_address(st: ConvState, ndr: dict, ctx: Ctx, p: Parsed) -> list:
     if not d.get("line1"):
         if ndr.get("reason_code") != "ADDRESS_ISSUE":
             return [t("ask_new_address", st.lang)]
+        if d.get("landmark") or d.get("pincode"):
+            return [t("ask_full_address", st.lang)]
         return [t("intro_ADDRESS_ISSUE", st.lang, name=_first_name(ndr), brand=ndr.get("brand", ""), item=_item(ndr))]
     if not has_house_number(d.get("line1")):
         return [t("ask_house_number", st.lang)]
@@ -243,7 +248,41 @@ def _handoff(st: ConvState, reason: str) -> list:
     st.status = "handed_off"
     st.handoff_reason = reason
     st.pending = None
-    return [t("handoff", st.lang)]
+    key = f"handoff_{reason}"
+    return [t(key if key in T else "handoff", st.lang)]
+
+
+def _current_ask(st: ConvState, ndr: dict, ctx: Ctx) -> list:
+    """The question the chat is waiting on, asked again after a side remark, so the
+    customer always knows what we need next. It never changes the state."""
+    reason = ndr.get("reason_code") or "CUSTOMER_NOT_REACHABLE"
+    if st.status == "awaiting_confirm" and st.pending:
+        rb = _readback(st, None)
+        return [rb] if rb else [t("confirm_again", st.lang)]
+    d = st.draft or {}
+    if d.get("kind") == "address" or (reason == "ADDRESS_ISSUE" and not st.address_ok and d.get("kind") != "reattempt"):
+        if d.get("line1") and not has_house_number(d.get("line1")):
+            return [t("ask_house_number", st.lang)]
+        if d.get("line1") and not d.get("landmark"):
+            return [t("ask_landmark", st.lang)]
+        if d.get("line1") and not d.get("pincode"):
+            return [t("ask_pincode", st.lang)]
+        return [t("ask_full_address", st.lang)]
+    last = _last_day(ctx.now, st.lang)
+    if d.get("kind") == "reattempt" and d.get("day_offset") is not None and not d.get("slot") \
+            and 0 <= d["day_offset"] <= dates.MAX_DAYS_AHEAD:
+        day = ctx.now.astimezone(dates.IST).date() + timedelta(days=d["day_offset"])
+        return [t("ask_slot", st.lang, date=fmt_date(day, st.lang))]
+    if d.get("kind") == "reattempt" and d.get("slot") and d.get("day_offset") is None:
+        return [t("ask_day", st.lang, slot=fmt_slot(d["slot"], st.lang), last_day=last)]
+    if reason == "COD_NOT_READY" and _allowed("prepaid", ctx):
+        return [t("ask_cod_choice", st.lang)]
+    return [t("ask_day_and_slot", st.lang, last_day=last)]
+
+
+def _join(first: str, rest: list) -> list:
+    """One message: a short remark, then the question we're waiting on."""
+    return [first + " " + rest[0]] + rest[1:] if rest else [first]
 
 
 def _allowed(action: str, ctx: Ctx) -> bool:
@@ -267,6 +306,9 @@ def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
         if llm_p is not None:
             p = llm_p
             events.append(("llm_read", {"intent": p.intent}))
+            if st.status == "awaiting_confirm" and p.intent in ("yes", "no"):
+                # A write needs a yes we can read ourselves: an LLM guess at "yes" never books.
+                p = Parsed("unknown")
     events.append(("parsed", {"intent": p.intent}))
 
     # ---- rules that apply in every state
@@ -297,6 +339,12 @@ def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
         if p.intent in ("reattempt", "address", "prepaid", "rto", "no"):
             # Changing a booked outcome risks a double write: a person decides.
             return Result(st, _handoff(st, "change_after_write"), events=events)
+        if p.intent == "thanks":
+            return Result(st, [t("welcome_done", st.lang, desk=ctx.desk_contact)], events=events)
+        if p.intent == "order_number":
+            return Result(st, [t("order_number", st.lang, awb=ndr.get("awb", ""), brand=ndr.get("brand", ""))], events=events)
+        if p.intent in ("product_issue", "phone_change", "pickup", "human"):
+            return Result(st, _handoff(st, {"pickup": "wants_pickup", "human": "customer_asked_for_human"}.get(p.intent, p.intent)), events=events)
         return Result(st, [t("already_done", st.lang, desk=ctx.desk_contact)], events=events)
 
     if st.status == "closed":
@@ -306,12 +354,48 @@ def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
 
     if p.intent == "trust_question":
         # Answer once, then back to the delivery. Never ask for an OTP or a password.
-        return Result(st, [t("genuine", st.lang, brand=ndr.get("brand", ""), awb=ndr.get("awb", ""))], events=events)
+        return Result(st, _join(t("genuine", st.lang, brand=ndr.get("brand", ""), awb=ndr.get("awb", "")),
+                                _current_ask(st, ndr, ctx)), events=events)
     if p.intent == "amount_question":
-        out = [t("amount_due", st.lang, amount=ndr.get("cod_amount", ""))]
-        if st.status != "awaiting_confirm":
-            out.append(t("ask_day_and_slot", st.lang, last_day=_last_day(ctx.now, st.lang)))
-        return Result(st, out, events=events)
+        return Result(st, _join(t("amount_due", st.lang, amount=ndr.get("cod_amount", "")),
+                                _current_ask(st, ndr, ctx)), events=events)
+    # Small talk and side questions: answer them in a line, then ask again what we need.
+    # None of these changes what's pending, so a "hello" mid-confirmation loses nothing.
+    side = {"greeting": lambda: t("greet", st.lang, name=_first_name(ndr)),
+            "thanks": lambda: t("welcome", st.lang),
+            "where_parcel": lambda: t("where_parcel", st.lang),
+            "courier_complaint": lambda: t("courier_sorry", st.lang),
+            "call_first": lambda: t("courier_calls", st.lang),
+            "part_payment": lambda: t("part_payment", st.lang, amount=ndr.get("cod_amount", "")),
+            "address_why": lambda: t("address_why", st.lang),
+            "bot_question": lambda: t("bot_answer", st.lang),
+            "item_question": lambda: t("order_item", st.lang, brand=ndr.get("brand", ""), item=_item(ndr)),
+            "why_failed": lambda: t("why_" + (ndr.get("reason_code") if "why_" + str(ndr.get("reason_code")) in T
+                                              else "CUSTOMER_NOT_REACHABLE"), st.lang)
+                + (" " + t("courier_sorry", st.lang) if p.extras.get("denies") else ""),
+            "order_number": lambda: t("order_number", st.lang, awb=ndr.get("awb", ""), brand=ndr.get("brand", ""))}
+    if p.intent in side:
+        if p.intent == "courier_complaint":
+            st.label = "courier_complaint"
+            events.append(("customer_complaint", {"about": "courier"}))
+        if p.intent == "address_why":
+            return Result(st, [side[p.intent]() + " " + t("ask_full_address", st.lang)], events=events)
+        return Result(st, _join(side[p.intent](), _current_ask(st, ndr, ctx)), events=events)
+    if p.intent == "time_question":
+        note = "time_window_note" if st.status == "awaiting_confirm" and (st.pending or {}).get("action") == "reattempt" \
+            else "slots_note"
+        return Result(st, _join(t(note, st.lang), _current_ask(st, ndr, ctx)), events=events)
+    if p.intent in ("product_issue", "phone_change", "pickup"):
+        return Result(st, _handoff(st, {"pickup": "wants_pickup"}.get(p.intent, p.intent)), events=events)
+    if p.intent == "too_far":
+        st.too_far += 1
+        if st.too_far >= 2:
+            return Result(st, _handoff(st, "no_valid_slot"), events=events)
+        st.pending, st.status, st.label = None, "awaiting_reply", "too_far"
+        return Result(st, [t("too_far", st.lang, last_day=_last_day(ctx.now, st.lang))], events=events)
+    if p.intent == "no" and st.label == "too_far" and st.status == "awaiting_reply":
+        # "Can someone take it by then?" "No": as we said, a person takes it from here.
+        return Result(st, _handoff(st, "no_valid_slot"), events=events)
     if p.intent == "already_received":
         return Result(st, _handoff(st, "says_already_received"), events=events)
 
@@ -344,6 +428,8 @@ def on_message(state: ConvState, text: str, ndr: dict, ctx: Ctx) -> Result:
         st.pending, st.status = None, "awaiting_reply"
 
     replies = _handle_request(st, p, ndr, ctx)
+    if p.extras.get("promise") and replies:
+        replies = [t("promise_short", st.lang) + " " + replies[0]] + replies[1:]
     if p.extras.get("frustrated") and replies:
         replies = [t("sorry_prefix", st.lang) + " " + replies[0]] + replies[1:]
     # The same question three times running, to three different answers, means we aren't
@@ -445,6 +531,8 @@ def _handle_request(st: ConvState, p: Parsed, ndr: dict, ctx: Ctx) -> list:
             st.draft["slot"] = p.slot
         if p.night and not p.slot:
             st.draft["night"] = True
+        if p.extras.get("too_early") and not p.slot:
+            st.draft["too_early"] = True
         return _propose_reattempt(st, ndr, ctx)
 
     if p.intent == "address":
@@ -495,11 +583,16 @@ def _handle_request(st: ConvState, p: Parsed, ndr: dict, ctx: Ctx) -> list:
 
     # Off-topic, a bare "no", or something we couldn't read: steer back once,
     # then let a person take it rather than loop.
+    if p.intent == "no":
+        # A bare "no" to "shall we try again?": offer the two ways forward.
+        return [t("no_options", st.lang)]
     st.offtopic += 1
     if st.offtopic >= 2:
         return _handoff(st, "could_not_understand")
     st.label = "redirect"
-    return [t("redirect", st.lang, brand=ndr.get("brand", "your"))]
+    lead = t("offtopic_prefix", st.lang, brand=ndr.get("brand", "your")) if p.intent == "off_topic" \
+        else t("not_understood", st.lang)
+    return _join(lead, _current_ask(st, ndr, ctx))
 
 
 # ------------------------------------------------------------------ after a write

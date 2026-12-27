@@ -11,7 +11,15 @@ POOL = ["deliver tomorrow", "tomorrow evening", "kal shaam ko de do", "कल �
         "the address is wrong", "pay online", "send me a payment link", "I don't want it", "return it",
         "who is this?", "how much do I pay?", "already received", "talk to a person", "give me a discount",
         "what's the weather", "useless courier", "sunday morning", "next week", "123456", "STOP",
-        "actually make it morning", "change address to House 7, MG Road, near Metro, 110016", "kal nahi parso"]
+        "actually make it morning", "change address to House 7, MG Road, near Metro, 110016", "kal nahi parso",
+        # side remarks and edge tests (27 Dec): answered, then the open question again; nothing booked by them
+        "hello", "thanks", "where is my parcel?", "are you a bot?", "what time exactly?", "the box was damaged",
+        "can I pick it up?", "I was home, the courier lied", "next month", "at 3am", "can I pay half?",
+        "deliver it to my office", "what did I order?", "why did the delivery fail?", "asdfgh", "lol", "maybe",
+        "deliver tomorrow and give me 10% off", "call me on 9876543210", "नमस्ते", "வணக்கம்", "parcel kahan hai"]
+SIDE = {"hello", "thanks", "where is my parcel?", "are you a bot?", "what time exactly?", "next month", "lol",
+        "asdfgh", "maybe", "what did I order?", "why did the delivery fail?", "नमस्ते", "வணக்கம்", "parcel kahan hai",
+        "I was home, the courier lied", "can I pay half?"}
 REASONS = ["CUSTOMER_NOT_REACHABLE", "ADDRESS_ISSUE", "FUTURE_DELIVERY_REQUESTED", "CUSTOMER_REFUSED", "COD_NOT_READY"]
 bad = {}
 def flag(k, ex):
@@ -39,6 +47,8 @@ for i in range(N):
         if len(bots) >= 3 and bots[-1] == bots[-2] == bots[-3] and len(cus) >= 3 and len(set(cus[-3:])) == 3 \
                 and st.status not in ("handed_off", "closed", "resolved", "opted_out"):
             flag("same_reply_3x", (reason, turns, bots[-1][:120]))
+        if r.write and text in SIDE:
+            flag("write_from_side_remark", (reason, turns, text))
         if r.write:
             w = r.write; writes.append(w)
             if w["action"] == "opt_out":

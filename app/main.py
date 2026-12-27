@@ -98,6 +98,8 @@ LABELS = {
     "unclear_confirmation": "unclear yes/no", "no_valid_slot": "no slot in range", "tms_rejected_write": "TMS refused the write",
     "write_expired": "TMS down past the slot", "says_already_received": "says already received",
     "taken_over": "taken over", "action_not_allowed_for_brand": "not allowed for this brand",
+    "product_issue": "damaged or wrong item", "phone_change": "wants a new phone number",
+    "wants_pickup": "wants to collect it", "courier_complaint": "complained about the courier",
     "sample": "Sample shift", "demo": "Demo chats", "eval": "Test hooks", "web": "Live (TMS feed)",
     "open": "Still open", "address_update_then_reattempt": "Address fixed, re-attempt booked",
 }

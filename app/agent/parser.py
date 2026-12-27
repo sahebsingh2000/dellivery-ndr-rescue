@@ -103,6 +103,7 @@ DAY_WORDS = [  # longest first so "day after tomorrow" beats "tomorrow"
     ("naalaikku", 1), ("nalaikku", 1), ("naalaiku", 1), ("nalaiku", 1), ("naalai", 1), ("nalai", 1), ("naliku", 1),
     ("innaikku", 0), ("inniki", 0), ("innikku", 0), ("innaiku", 0), ("indru", 0),
     ("tomorrow", 1), ("tmrw", 1), ("tmr", 1), ("kal", 1), ("कल", 1), ("நாளை", 1),
+    ("yesterday", -1), ("nezhu", -1), ("நேற்று", -1),
     ("today", 0), ("tonight", 0), ("aaj", 0), ("आज", 0), ("இன்று", 0), ("இன்னைக்கு", 0),
 ]
 WEEKDAYS = [
@@ -186,6 +187,9 @@ INTENTS = (
     "trust_question", "amount_question", "already_received",
     "opt_out", "abuse", "promise_ask", "rto", "prepaid", "no_cash", "address", "reattempt",
     "want_delivery", "yes", "no", "human", "unknown",
+    "greeting", "thanks", "where_parcel", "product_issue", "pickup", "courier_complaint", "call_first",
+    "time_question", "part_payment", "too_far", "phone_change", "address_why", "off_topic",
+    "bot_question", "order_number", "why_failed", "item_question",
 )
 
 
@@ -317,7 +321,7 @@ def find_time_slot(t: str):
         if re.search(r"(till|until|tak|before)\s*$", before) or "pehle" in after or "tak" in after[:5]:
             # "busy till 6" says when not to come, unless "after that" follows.
             rest = t[m.end():]
-            if re.search(r"(uske|iske|us ke|is ke)\s*(baad|bad)|after that|then come|उसके बाद", rest):
+            if re.search(r"(uske|iske|us ke|is ke)\s*(baad|bad)|after that|then come|come after|उसके बाद", rest):
                 found.append((True, hh))
             continue
         pref = bool(re.search(r"after\s*$", before)) or "baad" in after
@@ -435,6 +439,88 @@ ADDRESS_WRONG = [
 ]
 
 
+# Things customers say around a failed delivery that aren't a slot, an address or a
+# payment. Each gets a fitting answer (or a person) instead of a generic redirect.
+GREETING = {"hi", "hii", "hiii", "hello", "helo", "hey", "heya", "hola", "namaste", "namaskar", "namaskaar",
+            "vanakkam", "vanakam", "good morning", "good afternoon", "good evening", "gm", "hi there",
+            "hello there", "hey there", "नमस्ते", "नमस्कार", "हेलो", "हाय", "வணக்கம்", "ஹலோ", "hi sir", "hello sir",
+            "hi madam", "hello madam", "hlo", "hy", "yo"}
+THANKS = ["thank you", "thanks", "thank u", "thanku", "thankyou", "thx", "ty", "tysm", "shukriya", "dhanyavad",
+          "dhanyawad", "dhanyavaad", "dhanyawaad", "shukria", "धन्यवाद", "शुक्रिया", "நன்றி", "nandri", "nanri"]
+WHERE_PARCEL = ["where is my", "where's my", "wheres my", "where is the parcel", "where is it", "track my",
+                "tracking", "track the", "order status", "parcel status", "status of my", "kahan hai", "kaha hai",
+                "kahaan hai", "kidhar hai", "कहाँ है", "कहां है", "எங்கே", "enge irukku", "status kya"]
+PRODUCT_ISSUE = ["damaged", "damage", "broken", "torn", "defective", "leaking", "wrong item", "wrong product",
+                 "wrong colour", "wrong color", "wrong size", "different colour", "different color",
+                 "different size", "not what i ordered", "exchange", "replace", "replacement", "missing item",
+                 "item missing", "tuta", "toota", "kharab", "galat saman", "galat item", "badalna hai",
+                 "टूटा", "खराब", "गलत सामान", "बदलना", "சேதம்", "உடைந்த", "தவறான பொருள்", "மாற்ற வேண்டும்"]
+PICKUP = ["pick it up", "pick up", "pickup", "pick-up", "collect it", "collect from", "self collect",
+          "come to the hub", "from the hub", "from your hub", "khud le", "le jaunga", "le jaungi", "aakar le",
+          "aa kar le", "खुद ले", "ले जाऊँगा", "ले जाऊंगा", "நானே வந்து", "வந்து வாங்கி"]
+COURIER_COMPLAINT = ["courier lied", "he lied", "she lied", "was at home", "was home", "i was there",
+                     "nobody came", "no one came", "noone came", "didn't come", "did not come", "never came",
+                     "didn't call", "did not call", "never called", "no call", "didnt call", "didnt come",
+                     "ghar pe tha", "ghar pe thi", "ghar par tha", "ghar par thi", "ghar pe hi tha",
+                     "koi nahi aaya", "call nahi aaya", "call nahi kiya", "jhooth", "jhoot",
+                     "घर पर था", "घर पर थी", "कोई नहीं आया", "कॉल नहीं", "झूठ",
+                     "வீட்டில் தான் இருந்தேன்", "வீட்டில் இருந்தேன்", "யாரும் வரவில்லை", "அழைக்கவில்லை", "பொய்"]
+CALL_FIRST = ["call me first", "call me before", "call before", "call first", "call when", "call on arrival",
+              "call me when", "phone before", "pehle call", "pehle phone", "aane se pehle call",
+              "पहले कॉल", "आने से पहले", "வருவதற்கு முன் அழை", "முன்பு அழை"]
+TIME_Q = ["what time", "which time", "at what time", "kitne baje", "kis time", "kab aayega", "kab aaega",
+          "kab ayega", "kab aayenge", "when will", "when is", "when does", "what timing", "timing kya",
+          "कितने बजे", "कब आएगा", "कब आएगी", "எத்தனை மணி", "எப்போது வரும்", "eppo varum"]
+PART_PAY = ["half", "partial", "part payment", "part of it", "some of it now", "emi", "instal", "installment",
+            "aadha", "aadhe", "thoda abhi", "आधा", "आधे", "பாதி"]
+FAR_FUTURE = ["next month", "after new year", "after the new year", "in january", "in jan", "new year",
+              "next year", "two weeks", "2 weeks", "few weeks", "a month", "10 days", "ten days", "15 days",
+              "travelling", "traveling", "out of town", "out of station", "not in town", "not in the city",
+              "away till", "away until", "back on", "back after", "agle mahine", "agle mahina", "bahar hoon",
+              "bahar hu", "shehar se bahar", "अगले महीने", "बाहर हूँ", "शहर से बाहर", "அடுத்த மாதம்", "ஊரில் இல்லை"]
+ADDRESS_WHY = ["what's wrong with my address", "whats wrong with my address", "what is wrong with my address",
+               "what was wrong", "why couldn't", "why could not", "why didn't the courier find",
+               "address me kya problem", "address mein kya", "kyun nahi mila", "kyu nahi mila",
+               "पते में क्या", "क्यों नहीं मिला", "முகவரியில் என்ன", "ஏன் கண்டுபிடிக்க"]
+BOT_Q = ["are you a bot", "is this a bot", "are you human", "are you a human", "are you a robot", "are you real",
+         "is this automated", "are you ai", "are you an ai", "is this ai", "bot ho", "robot ho", "insaan ho",
+         "machine ho", "क्या आप बॉट", "क्या आप इंसान", "நீங்கள் ரோபோ", "நீங்கள் மனிதரா"]
+ORDER_NO = ["order number", "order no", "order id", "awb", "tracking number", "tracking id", "consignment number",
+            "order ka number", "ऑर्डर नंबर", "ஆர்டர் எண்"]
+ELSEWHERE = ["my office", "to office", "at office", "office address", "office pe", "office par", "office mein",
+             "work address", "at work", "at my work", "another address", "another location", "different location",
+             "other address", "ऑफिस", "दफ्तर", "அலுவலக"]
+ITEM_Q = ["what did i order", "what is the order", "what's the order", "whats the order", "what order",
+          "which order", "what's in the parcel", "what is in the parcel", "what is the parcel", "kya order",
+          "kaunsa order", "kis cheez ka", "क्या ऑर्डर", "कौन सा ऑर्डर", "என்ன ஆர்டர்", "எந்த ஆர்டர்"]
+WHY_FAIL = ["why did the delivery fail", "why wasn't it delivered", "why was it not delivered", "why didn't you deliver",
+            "why did you not deliver", "why was it refused", "never refused", "didn't refuse", "did not refuse",
+            "why failed", "why did it fail", "what happened to my delivery", "kyun nahi aaya", "kyu nahi aaya",
+            "delivery kyun", "delivery kyu", "मना नहीं किया", "क्यों नहीं आया", "ஏன் டெலிவரி", "மறுக்கவில்லை"]
+_PHONE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{9}(?!\d)")
+PHONE_WORDS = ["number", "phone", "mobile", "call", "contact", "whatsapp", "नंबर", "फ़ोन", "फोन", "எண்"]
+
+
+def odd_hour(t: str):
+    """An explicit clock time outside delivery hours: 'early' (before 9 AM) or 'late' (9 PM on)."""
+    for m in re.finditer(r"(?<![\d:])(\d{1,2})(?::\d{2})?\s*(am|pm|a\.m\.|p\.m\.)(?![a-z])", t):
+        h, mer = int(m.group(1)), m.group(2).replace(".", "")
+        if not 1 <= h <= 12:
+            continue
+        hh = h % 12 + (12 if mer == "pm" else 0)
+        if hh < 9:
+            return "early"
+        if hh >= 21:
+            return "late"
+    for w in ("midnight", "aadhi raat", "आधी रात", "நள்ளிரவு"):
+        if w in t:
+            return "late"
+    for w in ("early morning", "subah subah", "सुबह सुबह", "அதிகாலை", "dawn"):
+        if w in t:
+            return "early"
+    return None
+
+
 def parse(text: str) -> Parsed:
     t = _norm(text)
     if not t:
@@ -463,6 +549,14 @@ def parse(text: str) -> Parsed:
     if _has(t, ALREADY_GOT) and not any(n in t for n in NEGATION):
         return Parsed("already_received")
     if _has(t, PROMISE_ASK):
+        rest = re.sub(r"\d+\s*%\s*(off)?", " ", t)
+        for w in sorted(PROMISE_ASK, key=len, reverse=True):
+            rest = rest.replace(w, " ")
+        r = parse(rest) if rest.strip() != t.strip() else Parsed("unknown")
+        if (r.intent == "reattempt" and (r.day_offset is not None or r.weekday is not None or r.slot or r.date)) \
+                or r.intent == "prepaid" or (r.intent == "address" and r.line1):
+            r.extras["promise"] = True     # "deliver tomorrow and give me 10% off": book, decline the rest
+            return r
         return Parsed("promise_ask")
     # "My address is correct, the courier didn't call": not a new address. A slot in the
     # same message rides along. With a house number in it, it's an address after all.
@@ -473,6 +567,23 @@ def parse(text: str) -> Parsed:
             out.day_offset, out.weekday, out.slot, out.date = r.day_offset, r.weekday, r.slot, r.date
             out.asap, out.any_time = r.asap, r.any_time
         return out
+
+    # A new phone number to reach them on: only a person can change that.
+    if _PHONE.search(t) and _has(t, PHONE_WORDS) and not _has(t, ADDRESS_HINT) \
+            and not re.search(r"(?<!\d)\d{6}(?!\d)", _PHONE.sub(" ", t)):
+        return Parsed("phone_change")
+    if _has(t, PRODUCT_ISSUE) and not re.search(r"\d{6}", t):
+        return Parsed("product_issue")
+    if _has(t, ADDRESS_WHY):
+        return Parsed("address_why")
+    if _has(t, BOT_Q):
+        return Parsed("bot_question")
+    if _has(t, WHY_FAIL):
+        return Parsed("why_failed", extras={"denies": any(n in t for n in NEGATION)})
+    if _has(t, ITEM_Q):
+        return Parsed("item_question")
+    if _has(t, ORDER_NO) and ("?" in t or _has(t, QUESTION_WORDS) or len(_tokens(t)) <= 4):
+        return Parsed("order_number")
 
     # Address: a pincode-like number plus address structure, or a bare pincode.
     pincode, bad = extract_pincode(text)
@@ -494,6 +605,13 @@ def parse(text: str) -> Parsed:
         line1, landmark, _, _ = extract_address(text)
         return Parsed("address", line1=line1, landmark=landmark)
 
+    # "Deliver it to my office instead": a new address, still to come.
+    if _has(t, ELSEWHERE) and not re.search(r"\d", t):
+        r = parse(re.sub("|".join(re.escape(w) for w in ELSEWHERE), " ", t))
+        out = Parsed("address")
+        if r.intent == "reattempt":
+            out.day_offset, out.slot = r.day_offset, r.slot
+        return out
     # "The address is wrong" / "change my address", with the address still to come.
     if _has(t, ADDRESS_WRONG) and not re.search(r"\d", t) and find_day(t) is None and not find_slot(t):
         return Parsed("address")
@@ -518,6 +636,13 @@ def parse(text: str) -> Parsed:
     any_time = _has(t, ANY_TIME)
     slot = find_slot(t)
     night = _has(t, NIGHT)
+    odd = odd_hour(t) if not slot else None
+    if odd == "late":
+        night = True
+    if _has(t, FAR_FUTURE) and day is None and weekday is None and not slot:
+        return Parsed("too_far")
+    if odd == "early" and day is None and weekday is None and not date:
+        return Parsed("reattempt", extras={"too_early": True})
     nxt = _has(t, NEXT_WEEK)
     wants = _has(t, DELIVERY_VERBS)
     question = "?" in t or _has(t, QUESTION_WORDS)
@@ -530,6 +655,19 @@ def parse(text: str) -> Parsed:
                       date=date, asap=asap and day is None and weekday is None and not date and not slot,
                       any_time=any_time)
 
+    if _has(t, CALL_FIRST):
+        return Parsed("call_first")
+    if _has(t, PICKUP):
+        return Parsed("pickup")
+    if _has(t, WHERE_PARCEL):
+        return Parsed("where_parcel")
+    if _has(t, COURIER_COMPLAINT):
+        return Parsed("courier_complaint")
+    if _has(t, PART_PAY) and _has(t, ["pay", "payment", "paise", "rupees", "rs", "amount", "dunga", "dungi",
+                                       "दूँगा", "दूंगा", "भुगतान", "பணம்", "செலுத்த"]):
+        return Parsed("part_payment")
+    if _has(t, TIME_Q):
+        return Parsed("time_question")
     if _has(t, AMOUNT_Q):
         return Parsed("amount_question")
     if _has(t, NO_CASH):
@@ -544,4 +682,8 @@ def parse(text: str) -> Parsed:
         return Parsed("yes")
     if wants:
         return Parsed("want_delivery")
+    if bare in GREETING or t.strip(" !.?,।") in GREETING:
+        return Parsed("greeting")
+    if _has(t, THANKS) and len(_tokens(t)) <= 6:
+        return Parsed("thanks")
     return Parsed("unknown")
