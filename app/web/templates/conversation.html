@@ -41,4 +41,4 @@ Customer {{ ship.customer_name }} · {{ ship.customer_phone|mask_phone }} · {{ 
 <div class="card"><h4 style="margin-top:0">TMS write-backs</h4><table><tr><th>Action</th><th>Status</th><th>Tries</th><th>Key</th></tr>
 {% for w in writes %}<tr><td>{{ w.action|label }}</td><td>{{ w.status }}</td><td>{{ w.attempts }}</td><td class="muted">{{ w.idempotency_key[:14] }}…</td></tr>{% else %}<tr><td colspan="4" class="muted">None yet</td></tr>{% endfor %}</table></div>
 </div></div>
-<script src="/static/live.js" data-target="main" data-every="5000"></script>{% endblock %}
+<script src="/static/live.js?v={{ asset_v }}" data-target="main" data-every="5000"></script>{% endblock %}

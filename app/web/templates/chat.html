@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dellivery chat</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"></head>
+<title>Dellivery chat</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css?v={{ asset_v }}"></head>
 <body class="chat">{% if conv.channel == "demo" %}<div class="demobar"><a href="/">← Demo home</a><span>Demo chat as the customer would see it</span><a href="/console/c/{{ conv.id }}" target="_blank">Watch it in the ops console ↗</a></div>{% endif %}
 <div class="chatwrap{{ ' withbar' if conv.channel == 'demo' }}">
 <div class="chathead"><b>Dellivery</b><small>about your {{ ship.brand }} order · {{ ship.awb }}</small></div>
@@ -13,4 +13,4 @@
 {% if conv.channel == "demo" %}<div class="chips" id="chips-demo"><button type="button" id="skip" class="skip">Demo: pretend I didn't reply for an hour</button></div>{% endif %}
 <form class="composer" id="f"><input id="t" autocomplete="off" placeholder="Type a message"><button>Send</button></form>
 </div>
-<script>window.CHAT_TOKEN={{ conv.token|tojson }};</script><script src="/static/chat.js"></script></body></html>
+<script>window.CHAT_TOKEN={{ conv.token|tojson }};</script><script src="/static/chat.js?v={{ asset_v }}"></script></body></html>

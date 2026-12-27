@@ -83,6 +83,7 @@ app.mount("/static", StaticFiles(directory=BASE / "web" / "static"), name="stati
 templates = Jinja2Templates(directory=BASE / "web" / "templates")
 templates.env.filters["ist"] = lambda d: d.astimezone(IST).strftime("%d %b, %I:%M %p") if d else ""
 templates.env.filters["mask_phone"] = mask_phone
+templates.env.globals["asset_v"] = str(int(time.time()))     # new CSS/JS on every deploy, never a stale cache
 LABELS = {
     "en": "English", "hi": "Hindi", "hinglish": "Hinglish", "ta": "Tamil",
     "CUSTOMER_NOT_REACHABLE": "Not reachable", "ADDRESS_ISSUE": "Address issue",
@@ -330,7 +331,7 @@ def _sample_ndrs() -> list[dict]:
     return [json.loads(line) for line in DATA.read_text().splitlines() if line.strip()] if DATA.exists() else []
 
 
-@app.get("/", response_class=HTMLResponse)
+@app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse)
 def home(request: Request):
     return templates.TemplateResponse(request, "home.html", {"user": current_user(request), "reasons": [
         "CUSTOMER_NOT_REACHABLE", "ADDRESS_ISSUE", "FUTURE_DELIVERY_REQUESTED", "CUSTOMER_REFUSED", "COD_NOT_READY"],

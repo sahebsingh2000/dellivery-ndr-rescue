@@ -30,5 +30,5 @@
 {% endfor %}
 </div>
 <p class="muted">Re-attempt success and the RTO rate come from the TMS after the courier's next run, so they lag these numbers by a day. Machine-readable: <a href="/api/metrics">/api/metrics</a>.</p>
-<script src="/static/live.js" data-target="main" data-every="15000"></script>
+<script src="/static/live.js?v={{ asset_v }}" data-target="main" data-every="15000"></script>
 {% endblock %}

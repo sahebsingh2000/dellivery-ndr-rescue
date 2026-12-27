@@ -37,4 +37,4 @@
 {% else %}<tr><td colspan="7" class="muted">No conversations match. <a href="/">Start a demo chat</a> or clear the filters.</td></tr>{% endfor %}
 </tbody></table><p class="muted small">Live: this page refreshes every 10 seconds. Names and phone numbers are masked in previews.</p></div>
 <script>document.querySelectorAll("tr.rowlink").forEach(function(r){r.addEventListener("click",function(e){if(e.target.tagName!=="A"){location.href=r.dataset.href}})})</script>
-<script src="/static/live.js" data-target="main" data-every="10000"></script>{% endblock %}
+<script src="/static/live.js?v={{ asset_v }}" data-target="main" data-every="10000"></script>{% endblock %}
