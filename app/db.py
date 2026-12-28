@@ -22,12 +22,13 @@ if DATABASE_URL.startswith("postgres://"):           # Render/Neon style URLs
 elif DATABASE_URL.startswith("postgresql://"):
     DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg://", 1)
 
-_kw = {"connect_args": {"check_same_thread": False}} if DATABASE_URL.startswith("sqlite") else {"pool_pre_ping": True}
+_kw = {"connect_args": {"check_same_thread": False, "timeout": 30}} if DATABASE_URL.startswith("sqlite") else {"pool_pre_ping": True}
 engine = create_engine(DATABASE_URL, **_kw)
 if DATABASE_URL.startswith("sqlite"):
     @event.listens_for(engine, "connect")
     def _wal(conn, _):
         conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=30000")   # parallel hook calls wait their turn, never "database is locked"
 
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 Base = declarative_base()

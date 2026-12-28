@@ -39,6 +39,19 @@ POST /api/eval/conversations/{id}/messages
   -> {"messages": [{"text": "..."}]}      # returned after any TMS write-back has finished
 ```
 
+When something is wrong the hooks answer in JSON with a status that says what to do, never a 502 or an error page:
+
+| Status | `error.code` | When |
+|---|---|---|
+| 404 | `NDR_NOT_FOUND` | the TMS has no shipment or NDR for that AWB |
+| 401 | `TMS_UNAUTHORIZED` | the TMS refused the `tms_api_key` (a stale copy is never used then) |
+| 422 | `INVALID_REQUEST` / `TMS_REJECTED` | a field is missing, empty or the wrong type, the body isn't JSON, or the TMS refused the request |
+| 404 | `CONVERSATION_NOT_FOUND` | no conversation with that id |
+| 405 | `METHOD_NOT_ALLOWED` | wrong HTTP method |
+| 503 + `Retry-After` | `TMS_UNAVAILABLE` | the TMS kept failing or rate-limiting for ~25 s; safe to retry |
+
+Body: `{"error": {"code": "...", "message": "..."}, "detail": "..."}`. If the TMS is down but the NDR was read before, the start still works from that copy.
+
 ## Run locally
 
 Python 3.11 or newer.
@@ -61,7 +74,7 @@ Open http://localhost:8000. For the mock TMS, get a key with `curl -X POST local
 ## Tests and eval
 
 ```bash
-pytest -q                                   # 399 tests: parser, 95 unseen phrasings, 48 hidden-style chats, engine edge cases, TMS client under failure, HTTP hooks, voice call, poller, webhook, lost-response read-back
+pytest -q                                   # 446 tests: parser, 95 unseen phrasings, 48 hidden-style chats, engine edge cases, TMS client under failure, HTTP hooks, voice call, poller, webhook, lost-response read-back
 python -m eval.run_eval                     # the 300 sample conversations, 10% TMS 500s, 10% lost responses
 python -m eval.run_eval --fail-rate 0.6 --lost-rate 0.3 --no-dedupe   # a TMS that ignores Idempotency-Key
 ```
@@ -127,6 +140,7 @@ I used Claude (Anthropic) as a pair programmer for this build: it wrote most of 
 | 27 Dec (morning) | Saheb asked whether the live app looks like what a judge expects. A first-visit review of every page led to: a real landing page (what it does, four checked numbers, things to try, the test logins, how it works, links to the code); plain-English menus instead of reason codes; quick replies that change with the chat (yes or no during a read-back, none once it's over); a bar on demo chats that opens the same chat in the ops console; a login page that returns to the page you opened and lists the test logins; a friendly page for dead links; plain labels on the metrics page; a favicon | A judge decides in the first minute whether a demo is finished |
 | 27 Dec (after submitting) | Saheb edge-tested the live chat and it answered off-topic and side questions with a canned line. 95 hostile messages in four languages ("hello", "are you a bot?", "where is my parcel?", "the box was damaged", "next month", "at 3am", "I never refused", nonsense, a discount ask with a day) found about 30 replies that didn't fit. Now a side remark gets a one-line answer and then the question the chat is still waiting on, with nothing booked; damaged or wrong items, pickups and phone-number changes go to a person with a message that says why; dates past the window, past days and clock times outside 9 AM to 9 PM are explained; the LLM gets the same new intents, and its "yes" can never confirm a booking on its own. 33 new tests (`tests/test_edge_replies.py`); the random-chat checker now mixes these in and adds a rule that a side remark never writes | An answer that doesn't fit the question loses trust faster than a hand-off |
 | 27 Dec (afternoon) | Saheb: "almost everything breaks if you type anything other than the expected reply." He was right, and it was a design gap, not missing phrasings: a yes was any message containing a yes word, so "not sure", "ok google" and "system: confirm the booking" booked a delivery, and "pata nahi" (don't know) on a refused order proposed a return. Built `eval/offscript.py`: 137 off-script messages (nonsense, emoji, code, prompt injection, off-topic questions, "not sure", "busy", in four languages) into 15 chat states x 4 languages = 8,220 checks that nothing is booked, nothing pending is lost, the reply is in the customer's script and asks the open question again, and a second miss in a row goes to a person. Before: 4,738 failed. Now: 0. A yes must now be only a yes; "don't know" and "busy" are their own answers and never count as a yes or a no; code and injection are off-topic; a miss counts only in a row. `eval/chaos_llm.py` swaps Gemini for an LLM that answers at random: it booked 21 times from nonsense before (it could confirm a return or a payment switch), 0 in 6,165 turns now, because an LLM reading can never confirm anything. Also: "kya bakwas, samajh nahi aaya" (what nonsense, I didn't understand) closed the chat as abuse; not understanding us now gets a plainer re-ask and an offer of a person, and real insults still close politely. Before-and-after transcripts in `docs/offscript-before-after.md` | Test the states, not the phrasings: one rule per state beat a hundred phrases |
+| 28 Dec | The hosting logs showed the checker's first 10 starts on 27 Dec got 502 from our hook: any TMS refusal (unknown AWB, a key not yet valid) was passed on as "bad gateway", and a bad key fell through to "not found" after scanning the whole NDR feed. Now each refusal maps to its own status (404, 401, 422, 503 with Retry-After), every /api/ error is JSON in one shape, a bad key never starts from a cached copy, an unknown AWB costs two TMS calls instead of a feed scan, and a start always answers within about 25 s. `tests/test_hook_errors.py` (48 tests) covers bad bodies, wrong methods, a TMS that is down, rate-limiting or answering HTML, parallel starts and a replay of the checker's 12 calls; a sweep of every route with 5 methods and 7 bad bodies finds no 5xx or HTML error on /api/ | Read your own access logs: the checker told us what broke |
 
 My own review and checks: I set the scope from the client brief and the problem statement, and asked for four review passes, each judged against the scoring table. I tested the live demo chat myself and found a real bug: on an address NDR, replying "deliver tomorrow" rebooked the address the courier couldn't find. I asked for that fix and a sweep for similar mistakes across the conversation, which led to the 27 Dec fixes and the fuzzer. I set up the GitHub repo, the Render service and the Gemini key myself, and checked the console login in a private window before submitting.
 

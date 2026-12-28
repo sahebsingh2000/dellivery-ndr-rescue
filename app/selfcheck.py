@@ -9,6 +9,7 @@ else's data), then runs the same path a grader's harness would:
   4. GET  /v1/shipments/{awb}            did the re-attempt land, exactly once
   5. GET  /v1/pincodes/...               a served pincode and a malformed one
   6. a write the TMS must refuse         a re-attempt 9 days out, to see its error format
+  7. the hook's errors over HTTP          unknown AWB 404, bad key 401, missing field 422, GET 405
 
 The report shows field names, statuses and the bot's replies, never customer
 names, phone numbers or addresses. About 10 TMS calls, well under the limit.
@@ -111,6 +112,7 @@ def run(full: bool = False) -> dict:
     except services.TMSError as e:
         step("tms_refuses_bad_date", e.kind == "client", status=e.status, body=e.body)
 
+    _hook_errors(step, key, awb)
     if full:
         _other_writes(report, step, client, key, items, used={awb})
     _llm_check(step)
@@ -150,6 +152,30 @@ def _other_writes(report, step, client, key, items, used):
                  pincode=(sh.get("address") or {}).get("pincode"), timeline_events=len(sh.get("timeline") or []))
         except services.TMSError as e:
             step(name, False, error=e.kind, status=e.status, body=e.body)
+
+
+def _hook_errors(step, key, awb):
+    """The test hook through our own HTTP layer, against the real TMS, when the caller gets it wrong:
+    each must answer JSON with the right status in a few seconds, never a 502."""
+    from fastapi.testclient import TestClient   # lazy: main imports this module
+    from .main import app
+    api = TestClient(app, raise_server_exceptions=False)
+    cases = [
+        ("hook_unknown_awb", "POST", {"awb": "DLVNOSUCHAWB000", "tms_api_key": key}, 404, "NDR_NOT_FOUND"),
+        ("hook_bad_key", "POST", {"awb": awb, "tms_api_key": "sk_test_selfcheck_not_a_key"}, 401, "TMS_UNAUTHORIZED"),
+        ("hook_missing_field", "POST", {"awb": awb}, 422, "INVALID_REQUEST"),
+        ("hook_wrong_method", "GET", None, 405, "METHOD_NOT_ALLOWED"),
+    ]
+    for name, method, body, want, code in cases:
+        t = time.time()
+        try:
+            r = api.request(method, "/api/eval/conversations", json=body)
+            got = r.json().get("error", {}).get("code") if r.headers.get("content-type", "").startswith(
+                "application/json") else None
+            step(name, r.status_code == want and got == code, status=r.status_code, code=got,
+                 ms=round((time.time() - t) * 1000))
+        except Exception as e:  # noqa: BLE001 - this is a diagnostic
+            step(name, False, error=type(e).__name__)
 
 
 def _llm_check(step):

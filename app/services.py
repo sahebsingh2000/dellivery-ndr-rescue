@@ -8,6 +8,7 @@ Everything that has a side effect lives here; the engine only decides.
     tick()             background work: poll the TMS, reminders, hand-offs, retry writes
 """
 import hashlib
+import time
 import logging
 import secrets
 import threading
@@ -582,10 +583,20 @@ def find_ndr(client: TMSClient, awb: str) -> dict:
     3. the paginated NDR feed, scanned page by page. Every NDR seen on the way
        is stored, so a later lookup for those AWBs can fall back to it.
     """
+    transient: TMSError | None = None   # a source we couldn't read (5xx, 429, breaker), as opposed to "not there"
     for fetch in (client.get_ndr, client.get_shipment):
         try:
             d = fetch(awb)
-        except TMSError:
+        except TMSError as e:
+            if _is_auth(e):
+                raise                  # a bad key won't get better on the next endpoint
+            if e.kind != "client":
+                transient = e
+            elif fetch == client.get_shipment and e.status == 404 and transient is None:
+                # The TMS has no such shipment at all, so it can't have an NDR: no need to scan the feed.
+                raise TMSError("client", 404, {"error": "shipment_not_found", "awb": awb})
+            continue
+        if not isinstance(d, dict):
             continue
         d = d.get("ndr") if isinstance(d.get("ndr"), dict) else d
         if _looks_like_ndr(d):
@@ -600,14 +611,24 @@ def find_ndr(client: TMSClient, awb: str) -> dict:
                         if n["awb"] == awb:
                             found = n
                             break
-            except TMSError:
+            except TMSError as e:
+                if _is_auth(e):
+                    raise
+                if e.kind != "client":
+                    transient = e
                 break
             if found:
                 break
         db.commit()
     if not found:
+        if transient is not None:
+            raise transient            # we couldn't look everywhere: say "try again", not "not found"
         raise TMSError("client", 404, {"error": "ndr_not_found", "awb": awb})
     return found
+
+
+def _is_auth(e: TMSError) -> bool:
+    return e.kind == "client" and e.status in (401, 403)
 
 
 def eval_start(awb: str, tms_key: str) -> tuple[str, list[str]]:
@@ -616,9 +637,12 @@ def eval_start(awb: str, tms_key: str) -> tuple[str, list[str]]:
     be reached, because a new NDR may have been raised on the same AWB."""
     client = tms_client(tms_key)
     client.max_attempts = 8       # reads are safe to retry harder; we can't start without the NDR
+    client.stop_at = time.monotonic() + 25   # but the caller is waiting: answer within ~30 s either way
     try:
         ndr = find_ndr(client, awb)
     except TMSError as e:
+        if e.kind == "client":
+            raise                      # the TMS answered: unknown AWB or a bad key. Never start from a stale copy.
         with SessionLocal() as db:
             cached = db.get(Shipment, awb)
             ndr = dict(cached.raw) if cached is not None and _looks_like_ndr(cached.raw) else None

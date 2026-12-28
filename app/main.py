@@ -19,7 +19,8 @@ from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.exception_handlers import http_exception_handler
@@ -33,6 +34,7 @@ from .db import Conversation, Event, LLMCall, Message, SessionLocal, Shipment, W
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 # httpx logs every request URL at INFO, and a pincode check puts the pincode in the URL: keep it out of the logs.
 logging.getLogger("httpx").setLevel(logging.WARNING)
+log = logging.getLogger("app")
 
 BASE = Path(__file__).parent
 @asynccontextmanager
@@ -122,9 +124,57 @@ def _ago(d):
 templates.env.filters["ago"] = _ago
 
 
+API_CODES = {400: "BAD_REQUEST", 401: "UNAUTHORIZED", 403: "FORBIDDEN", 404: "NOT_FOUND",
+             405: "METHOD_NOT_ALLOWED", 409: "CONFLICT", 413: "TOO_LARGE", 415: "UNSUPPORTED_MEDIA_TYPE",
+             422: "INVALID_REQUEST", 429: "RATE_LIMITED", 500: "INTERNAL", 503: "TMS_UNAVAILABLE"}
+
+
+def api_error(status: int, message: str, code: str | None = None, headers: dict | None = None,
+              **extra) -> JSONResponse:
+    """Every error on /api/ is JSON in one shape: {"error": {"code", "message"}, "detail"}.
+    "detail" stays for clients that read FastAPI's usual field."""
+    body = {"error": {"code": code or API_CODES.get(status, "ERROR"), "message": message, **extra},
+            "detail": message}
+    return JSONResponse(body, status_code=status, headers=headers)
+
+
+class APIError(Exception):
+    def __init__(self, status: int, message: str, code: str | None = None, headers: dict | None = None, **extra):
+        self.status, self.message, self.code, self.headers, self.extra = status, message, code, headers, extra
+
+
+@app.exception_handler(APIError)
+async def _api_error(request: Request, exc: APIError):
+    return api_error(exc.status, exc.message, exc.code, exc.headers, **exc.extra)
+
+
+@app.exception_handler(RequestValidationError)
+async def _bad_body(request: Request, exc: RequestValidationError):
+    """A missing field, a wrong type or a body that isn't JSON: 422 with what was wrong, in plain words."""
+    problems = []
+    for e in exc.errors():
+        where = ".".join(str(x) for x in e.get("loc", ()) if x != "body") or "body"
+        problems.append(f"{where}: {e.get('msg', 'invalid')}")
+    if not request.url.path.startswith("/api/"):
+        return JSONResponse({"detail": exc.errors()}, status_code=422)
+    return api_error(422, "; ".join(problems) or "invalid request", "INVALID_REQUEST", fields=problems)
+
+
+@app.exception_handler(Exception)
+async def _unexpected(request: Request, exc: Exception):
+    """Anything we didn't foresee still answers in JSON on the API, never a bare error page."""
+    log.exception("unhandled error on %s %s", request.method, request.url.path)
+    if request.url.path.startswith("/api/"):
+        return api_error(500, "Something went wrong on our side; please retry.", "INTERNAL")
+    return HTMLResponse("<h1>Something went wrong</h1><p>Please go back and try again.</p>", status_code=500)
+
+
 @app.exception_handler(StarletteHTTPException)
 async def _friendly_404(request: Request, exc: StarletteHTTPException):
-    """A person who opens a dead link gets a page with a way back; API callers keep JSON."""
+    """A person who opens a dead link gets a page with a way back; API callers get JSON errors."""
+    if request.url.path.startswith("/api/"):
+        msg = exc.detail if isinstance(exc.detail, str) else "error"
+        return api_error(exc.status_code, msg, headers=getattr(exc, "headers", None))
     if exc.status_code == 404 and request.method == "GET" and "text/html" in request.headers.get("accept", "") \
             and not request.url.path.startswith("/api/"):
         return templates.TemplateResponse(request, "notfound.html", {"user": current_user(request),
@@ -144,12 +194,43 @@ def healthz():
 # ============================================================ test hooks (kept exactly)
 
 class EvalStart(BaseModel):
-    awb: str
-    tms_api_key: str
+    awb: str = Field(min_length=1, max_length=64)
+    tms_api_key: str = Field(min_length=1, max_length=512)
+
+    @field_validator("awb", "tms_api_key")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("must not be empty")
+        return v
 
 
 class EvalMessage(BaseModel):
-    text: str
+    text: str = Field(max_length=4000)
+
+    @field_validator("text")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("must not be empty")
+        return v
+
+
+def _tms_api_error(e: "services.TMSError", awb: str) -> APIError:
+    """What the TMS said, as the right status for our caller. Never a 502."""
+    if e.kind == "client" and e.status == 404:
+        return APIError(404, f"No NDR found in the TMS for AWB {awb}.", "NDR_NOT_FOUND", awb=awb)
+    if e.kind == "client" and e.status in (401, 403):
+        return APIError(401, "The TMS did not accept this tms_api_key.", "TMS_UNAUTHORIZED")
+    if e.kind == "client" and e.status in (400, 409, 422):
+        return APIError(422, "The TMS refused the request for this AWB.", "TMS_REJECTED",
+                        awb=awb, tms_status=e.status)
+    if e.kind == "client":
+        return APIError(422, f"The TMS answered {e.status} for this AWB.", "TMS_REJECTED", awb=awb, tms_status=e.status)
+    # Retries ran out (5xx, timeouts, 429) or the breaker is resting: safe to try again shortly.
+    return APIError(503, "The TMS is not answering right now; please retry in a few seconds.", "TMS_UNAVAILABLE",
+                    headers={"Retry-After": "5"})
 
 
 def _eval_enabled():
@@ -162,7 +243,8 @@ def eval_start(body: EvalStart):
     try:
         conv_id, sent = services.eval_start(body.awb, body.tms_api_key)
     except services.TMSError as e:
-        raise HTTPException(502, f"TMS error: {e.kind} {e.status}")
+        log.info("eval start %s refused: %s %s", body.awb, e.kind, e.status)
+        raise _tms_api_error(e, body.awb)
     return {"conversation_id": conv_id, "messages": [{"text": t} for t in sent]}
 
 
@@ -171,7 +253,7 @@ def eval_message(conversation_id: str, body: EvalMessage):
     try:
         sent = services.customer_message(conversation_id, body.text)
     except KeyError:
-        raise HTTPException(404, "conversation not found")
+        raise APIError(404, f"No conversation with id {conversation_id}.", "CONVERSATION_NOT_FOUND")
     return {"messages": [{"text": t} for t in sent]}
 
 
@@ -190,7 +272,8 @@ async def tms_webhook(token: str, request: Request):
     try:
         started = services.webhook_ndr(payload if isinstance(payload, dict) else {})
     except services.TMSError as e:
-        raise HTTPException(502, f"TMS error: {e.kind}")
+        raise APIError(503, f"The TMS is not answering right now ({e.kind}); please retry.", "TMS_UNAVAILABLE",
+                       headers={"Retry-After": "5"})
     return {"ok": True, "started": started}
 
 
@@ -373,6 +456,8 @@ def current_user(request: Request) -> dict | None:
 def require_user(request: Request) -> dict:
     u = current_user(request)
     if not u:
+        if request.url.path.startswith("/api/"):
+            raise APIError(401, "Sign in to the console first.", "UNAUTHORIZED")
         nxt = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         raise HTTPException(303, headers={"Location": "/login" + (f"?next={quote(nxt)}" if nxt != "/console" else "")})
     return u

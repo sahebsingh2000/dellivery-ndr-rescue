@@ -40,6 +40,11 @@ class _Landed(Exception):
     """Internal: a failed write turned out to have been applied."""
 
 
+def _maybe_landed(exc) -> bool:
+    """A 429 means the TMS refused before doing anything; any other failure might have applied the write."""
+    return exc is not None and getattr(exc, "kind", None) != "busy"
+
+
 class TMSError(Exception):
     def __init__(self, kind: str, status: int | None = None, body: Any = None):
         super().__init__(f"{kind} (status={status})")
@@ -152,6 +157,11 @@ class TMSClient:
         self.breaker = breaker or _breaker_for(api_key)
         self.http = http or httpx.Client(base_url=self.base_url, timeout=timeout, transport=transport)
         self.http.headers[ep.AUTH_HEADER] = ep.auth_value(api_key)
+        # A caller is waiting (a customer, or a test harness on the hook): never hold it longer
+        # than this, whatever the retries and Retry-After headers add up to.
+        self.deadline = 25.0
+        self.max_delay = 4.0
+        self.stop_at: float | None = None   # time.monotonic() after which no new call starts (a whole job's budget)
         self.calls = 0            # for tests and metrics
         self.verified_by_read = 0 # writes found already applied after a lost response
 
@@ -161,12 +171,21 @@ class TMSClient:
                  params: dict | None = None, headers: dict | None = None,
                  landed: Callable[[], Optional[bool]] | None = None) -> httpx.Response:
         last_exc: Exception | None = None
+        t0 = time.monotonic()
+        waited = 0.0              # counted too, so a stubbed sleep in tests still ends the loop
         for attempt in range(1, self.max_attempts + 1):
-            if attempt > 1 and last_exc is not None and landed is not None:
+            if attempt > 1 and (time.monotonic() - t0 + waited) > self.deadline:
+                break
+            if self.stop_at is not None and time.monotonic() > self.stop_at:
+                if last_exc is None:
+                    raise TMSError("unavailable", None, {"error": "time_budget_spent"})
+                break
+            if attempt > 1 and _maybe_landed(last_exc) and landed is not None:
                 self._check_landed(landed)
             if not self.breaker.allow():
                 raise TMSError("circuit_open")
-            self.bucket.acquire(sleep=self.sleep)
+            budget = 120.0 if self.stop_at is None else max(0.0, self.stop_at - time.monotonic())
+            self.bucket.acquire(sleep=self.sleep, max_wait=budget)
             self.calls += 1
             try:
                 r = self.http.request(method, path, json=json_body, params=params, headers=headers)
@@ -182,8 +201,14 @@ class TMSClient:
                     return r
                 if r.status_code == 429:
                     self.breaker.record(True)  # the server is alive, just busy
-                    retry_after = float(r.headers.get("Retry-After", "2") or 2)
-                    self.sleep(min(retry_after, 30))
+                    try:
+                        retry_after = float(r.headers.get("Retry-After", "2") or 2)
+                    except ValueError:
+                        retry_after = 2.0
+                    pause = max(0.0, min(retry_after, self.max_delay * 2))
+                    self.sleep(pause)
+                    waited += pause
+                    last_exc = TMSError("busy", 429, _safe_json(r))
                     continue
                 if r.status_code >= 500 or r.status_code == 408:
                     self.breaker.record(False)
@@ -193,11 +218,14 @@ class TMSClient:
                     self.breaker.record(True)
                     raise TMSError("client", r.status_code, _safe_json(r))
             if attempt < self.max_attempts:
-                delay = self.base_delay * (2 ** (attempt - 1))
-                self.sleep(delay + random.uniform(0, delay / 2))
-        if last_exc is not None and landed is not None:
+                delay = min(self.base_delay * (2 ** (attempt - 1)), self.max_delay)
+                pause = delay + random.uniform(0, delay / 2)
+                self.sleep(pause)
+                waited += pause
+        if _maybe_landed(last_exc) and landed is not None:
             self._check_landed(landed)
-        raise TMSError("unavailable", getattr(last_exc, "status", None))
+        raise TMSError("busy" if getattr(last_exc, "kind", None) == "busy" else "unavailable",
+                       getattr(last_exc, "status", None))
 
     def _check_landed(self, landed: Callable[[], Optional[bool]]) -> None:
         """After a failed write attempt: if the shipment shows the write, stop with
